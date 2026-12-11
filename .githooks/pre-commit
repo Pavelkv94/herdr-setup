@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Refuse commits whose staged changes look like they contain a secret or a
+# personal path. Bypass only if you are sure: git commit --no-verify
+set -euo pipefail
+
+PATTERN='(sk-[A-Za-z0-9_-]{16,}|sk_[a-f0-9]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[abpr]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY|Bearer [A-Za-z0-9._~+/-]{20,}|(api[_-]?key|secret|token|password)["'"'"']?[[:space:]]*[:=][[:space:]]*["'"'"'][A-Za-z0-9._~+/-]{16,}|/Users/[a-z]+/|/home/[a-z]+/)'
+
+hits="$(git diff --cached -U0 --no-color --diff-filter=ACM | grep -E '^\+[^+]' | grep -nE "$PATTERN" || true)"
+if [ -n "$hits" ]; then
+  echo "pre-commit: staged changes look like they contain a secret or a personal path:" >&2
+  echo "$hits" | cut -c1-200 >&2
+  echo "Remove it (keys belong in Keychain), or commit with --no-verify if it is a false alarm." >&2
+  exit 1
+fi
+
+# Machine state must never be committed.
+bad="$(git diff --cached --name-only --diff-filter=A | grep -E '(^|/)(shared|view|window|windows|seen|installed)\.json$|(^|/)data/|\.covers/|__pycache__/|\.env' || true)"
+if [ -n "$bad" ]; then
+  echo "pre-commit: these files are machine state, not customization:" >&2
+  echo "$bad" >&2
+  exit 1
+fi

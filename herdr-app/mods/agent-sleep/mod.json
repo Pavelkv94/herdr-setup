@@ -1,0 +1,9 @@
+{
+  "place": "none",
+  "title": "Agent sleep",
+  "palette": [
+    { "title": "Усыпить простаивающих агентов сейчас", "command": "agent-sleep.sleep-idle", "words": "sleep hibernate idle agents memory спать" },
+    { "title": "Усыпить этого агента", "command": "agent-sleep.sleep-this", "words": "sleep hibernate agent memory спать" },
+    { "title": "Разбудить всех спящих агентов", "command": "agent-sleep.wake-all", "words": "wake resume agents проснуться" }
+  ]
+}

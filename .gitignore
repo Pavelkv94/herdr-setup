@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+.covers/
+*.d.ts
+.DS_Store
+herdr-app.tmp/

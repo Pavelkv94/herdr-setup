@@ -1,0 +1,199 @@
+// Agent sleep: like the Claude and Codex apps, a chat you aren't using costs
+// nothing. A Claude Code or Codex agent that has been idle and out of sight
+// for SLEEP_AFTER_MIN is stopped (its chat stays on disk); its tab stays, named
+// "💤 …", with a ~1 MB waiter (zzz) in the terminal. Opening the tab, or
+// Enter in it, resumes the chat there with the same account and flags.
+// Never put to sleep: pinned agents, ones working or waiting for you, ones
+// with subagents, background commands or unsent text, other machines' agents.
+// sleep.py does the work; mods/agent-resume and mods/tasks find the sessions.
+// Lives as an empty floating block of main-limits: { "mod": "agent-sleep" }.
+// Sleeping chats are published as shared("agent-sleep.list") for the Agents list.
+
+import { View, div } from "gpui-kit";
+import { exec, agents, focused, panes, spaces, run, notify, checking, appHome, setShared, nextCommand } from "herdr";
+
+const SLEEP_AFTER_MIN = 20;
+const TICK_MS = 60_000;
+const PER_TICK = 2; // agents put to sleep per minute at most
+const RETRY_MS = 10 * 60_000; // after a "not now" (busy, draft), ask again this much later
+const APPS = new Set(["claude-code", "codex"]);
+const ZZ = "💤 ";
+
+export default class AgentSleep extends View {
+  init(_props, cx) {
+    this.sleeping = [];
+    this.seen = new Map(); // terminal → when it was last on screen
+    this.skip = new Map(); // terminal → not before (ms)
+    this.waking = new Set();
+    this.woke = new Map(); // terminal → when we last woke it
+    this.noWake = null; // the tab just put to sleep by hand, while it's still shown
+    this.queue = Promise.resolve();
+    this.started = Date.now();
+    if (checking()) return;
+    this.tick(cx, false);
+    cx.timer.every(TICK_MS, (cx) => this.tick(cx, false));
+    cx.spawn(async (cx) => {
+      for (;;) {
+        const c = await nextCommand();
+        if (c === "sleep-idle") this.tick(cx, true);
+        else if (c === "sleep-this") this.sleepThis(cx);
+        else if (c === "wake-all") this.wakeAll(cx);
+      }
+    });
+  }
+
+  // sleep.py one at a time: they all write the journal.
+  call(args) {
+    const job = this.queue.then(async () => {
+      const r = await exec("python3", ["-I", `${appHome()}/mods/agent-sleep/sleep.py`, ...args], { timeout: 90_000 });
+      const out = JSON.parse(r.stdout || "{}");
+      if (out.error) throw new Error(out.error);
+      return out;
+    });
+    this.queue = job.catch(() => {});
+    return job;
+  }
+
+  publish(list, cx) {
+    this.sleeping = list;
+    setShared("agent-sleep.list", list.map((r) => ({ ...r, tab: this.tabOf(r) })));
+    cx.notify();
+  }
+
+  tabOf(r) {
+    return panes().find((p) => p.terminal === r.terminal)?.tab ?? r.tab;
+  }
+
+  tabInfo(id) {
+    for (const s of spaces()) for (const t of s.tabs) if (t.id === id) return t;
+    return null;
+  }
+
+  // Its tab back to the name it had: unnamed tabs follow the agent again.
+  restoreName(r) {
+    const id = this.tabOf(r);
+    const tab = id && this.tabInfo(id);
+    if (!tab || !String(tab.name ?? "").startsWith(ZZ.trim())) return;
+    run("tab.rename", { id, name: r.named ? r.name ?? "" : "" });
+  }
+
+  markSeen(now) {
+    const f = focused();
+    for (const a of agents()) if (a.focused || (f && a.tab === f.tab)) this.seen.set(a.address, now);
+  }
+
+  candidates(now, force) {
+    const f = focused();
+    return agents().filter((a) => {
+      if (!APPS.has(a.app ?? a.program?.key) || a.pinned || a.address.includes("/")) return false;
+      if (a.status !== "idle" && a.status !== "done") return false;
+      if (a.focused || (f && a.tab === f.tab)) return false;
+      if ((this.skip.get(a.address) ?? 0) > now) return false;
+      if (force) return true;
+      const quiet = Math.max(a.since ?? 0, this.seen.get(a.address) ?? 0, this.started);
+      return now - quiet >= SLEEP_AFTER_MIN * 60_000;
+    }).sort((x, y) => (x.since ?? 0) - (y.since ?? 0));
+  }
+
+  tick(cx, force) {
+    cx.spawn(async (cx) => {
+      const now = Date.now();
+      this.markSeen(now);
+      try {
+        const st = await this.call(["status"]);
+        for (const r of st.ended) if (r.why !== "closed") this.restoreName(r);
+        for (const r of st.ended) if (r.why === "cancelled")
+          notify({ title: `Чат не разбужен: ${r.title}`, body: "В его вкладке теперь обычный shell, сам чат сохранён на диске.", level: "info" });
+        this.publish(st.sleeping, cx);
+      } catch (e) {
+        console.log(`agent-sleep: ${e.message}`);
+        return;
+      }
+      const list = this.candidates(now, force);
+      const slept = [];
+      for (const a of force ? list : list.slice(0, PER_TICK)) {
+        const r = await this.sleepOne(a, cx);
+        if (r) slept.push(r);
+      }
+      if (force) {
+        const mb = slept.reduce((s, r) => s + (r.mb ?? 0), 0);
+        notify(slept.length
+          ? { title: `Уснули ${slept.length}`, body: `Освобождено ~${mb} MB`, level: "success", timeout: 4000 }
+          : { title: "Некого усыплять", body: "Простаивающих агентов без фоновой работы нет.", level: "info", timeout: 4000 });
+      }
+    });
+  }
+
+  async sleepOne(a, cx) {
+    const tab = this.tabInfo(a.tab);
+    const meta = { tab: a.tab, named: Boolean(tab?.named), name: tab?.name ?? null, title: a.title };
+    try {
+      const r = await this.call(["sleep", a.address, JSON.stringify(meta)]);
+      if (r.skip) {
+        this.skip.set(a.address, Date.now() + RETRY_MS);
+        return null;
+      }
+      run("tab.rename", { id: a.tab, name: ZZ + (meta.named ? meta.name : r.title) });
+      const st = await this.call(["status"]);
+      this.publish(st.sleeping, cx);
+      return r;
+    } catch (e) {
+      this.skip.set(a.address, Date.now() + RETRY_MS);
+      notify({ title: "Агент не уснул", body: `${a.title || a.address}: ${e.message}`, level: "warning" });
+      return null;
+    }
+  }
+
+  sleepThis(cx) {
+    const f = focused();
+    const a = agents().find((x) => x.address === f?.terminal) ?? agents().find((x) => x.tab === f?.tab);
+    if (!a || !APPS.has(a.app ?? a.program?.key)) {
+      notify({ title: "Здесь нет агента Claude Code или Codex", level: "info", timeout: 3000 });
+      return;
+    }
+    this.noWake = a.tab;
+    cx.spawn(async (cx) => {
+      const r = await this.sleepOne(a, cx);
+      if (r) notify({ title: `Уснул: ${r.title}`, body: `Освобождено ~${r.mb} MB`, level: "success", timeout: 3000 });
+      else if (this.skip.has(a.address)) {
+        this.skip.delete(a.address);
+        notify({ title: "Сейчас его не усыпить", body: "Он работает, ждёт ответа, у него есть фоновые задачи или недописанный текст.", level: "info", timeout: 5000 });
+      }
+    });
+  }
+
+  wake(r, cx) {
+    // One wake per chat: a list refresh can still show it asleep for a moment.
+    if (this.waking.has(r.terminal) || Date.now() - (this.woke.get(r.terminal) ?? 0) < 30_000) return;
+    this.waking.add(r.terminal);
+    this.woke.set(r.terminal, Date.now());
+    cx.spawn(async (cx) => {
+      try {
+        await this.call(["wake", r.terminal]);
+        this.restoreName(r);
+        const st = await this.call(["status"]);
+        this.publish(st.sleeping, cx);
+      } catch (e) {
+        notify({ title: "Не удалось разбудить", body: `${r.title}: ${e.message}`, level: "error" });
+      }
+      this.waking.delete(r.terminal);
+      this.seen.set(r.terminal, Date.now());
+    });
+  }
+
+  wakeAll(cx) {
+    for (const r of this.sleeping) this.wake(r, cx);
+  }
+
+  render(cx) {
+    // Opening a sleeping chat's tab wakes it. A tab put to sleep by hand stays
+    // asleep until you've left it once.
+    const f = focused();
+    if (this.noWake && f?.tab !== this.noWake) this.noWake = null;
+    if (f?.tab && f.tab !== this.noWake && !checking()) {
+      const r = this.sleeping.find((r) => this.tabOf(r) === f.tab);
+      if (r) this.wake(r, cx);
+    }
+    return div();
+  }
+}

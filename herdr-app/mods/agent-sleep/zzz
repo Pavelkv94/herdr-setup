@@ -1,0 +1,24 @@
+#!/bin/bash
+# zzz <terminal> <title> -- <command...>
+# What a sleeping agent's terminal runs instead of the agent: a banner and a
+# wait, nearly free. Enter (or SIGUSR1 from the agent-sleep mod, when the tab is
+# opened) replaces it with the command, which resumes the chat. Ctrl-C leaves
+# a plain shell and the chat stays on disk.
+term=$1; title=$2; shift 2; [ "$1" = "--" ] && shift
+woke=
+trap 'woke=1' USR1
+printf '\033[H\033[2J\033[3J'
+printf '\n  \033[2m💤\033[0m  \033[1m%s\033[0m\n\n' "$title"
+printf '  \033[2mЧат спит, его процесс выключен и не занимает память.\n'
+printf '  Откройте вкладку или нажмите Enter, чтобы разбудить. Ctrl-C оставит обычный shell.\033[0m\n'
+# macOS bash 3.2 resumes a read after a trap, so read in 1 s slices.
+while [ -z "$woke" ]; do
+  read -r -s -t 1 _; rc=$?
+  [ $rc -eq 0 ] && break
+  [ $rc -le 128 ] && /bin/sleep 1   # end of input, not a timeout
+done
+# The agent after it ignores SIGUSR1 (ignored signals survive exec): a late
+# wake signal must not kill the resumed chat.
+trap '' USR1
+printf '\033[H\033[2J\033[3J'
+exec "$@"
