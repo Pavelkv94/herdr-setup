@@ -1,54 +1,56 @@
 # herdr-setup
 
-Моя кастомизация [Herdr](https://herdr.dev): свои моды, layout, клавиши,
-настройки и тема. Ключей и токенов здесь нет — моды читают их из Keychain.
+My [Herdr](https://herdr.dev) customization: own mods, layout, keys,
+settings and theme. No keys or tokens are stored here: the mods read them
+from the macOS Keychain at run time.
 
-## Что внутри
+## What's inside
 
-`herdr-app/` повторяет структуру `~/.config/herdr-app`, но только свои файлы:
+`herdr-app/` mirrors `~/.config/herdr-app`, with only my own files:
 
-| Путь | Что это |
+| Path | What it is |
 |---|---|
-| `herdr-app/mods/` | свои моды: agent-sleep (сон агентов), agents-pr (список агентов + память), ai-limits (лимиты внизу), tasks, messages и др. |
-| `herdr-app/layouts/main-limits.json` | основной layout |
-| `herdr-app/keys.json`, `settings.json` | клавиши и настройки |
-| `herdr-app/themes/` | своя тема |
-| `herdr-app/AGENTS.local.md` | заметки о настройке для агентов |
+| `herdr-app/mods/` | own mods: agent-sleep (puts idle agents to sleep), agents-pr (agent list + memory use), ai-limits (usage limits bar), tasks, messages and more |
+| `herdr-app/layouts/main-limits.json` | the main layout |
+| `herdr-app/keys.json`, `settings.json` | key bindings and settings |
+| `herdr-app/themes/` | own theme |
+| `herdr-app/AGENTS.local.md` | notes on this setup for agents |
 
-Встроенные моды Herdr и состояние машины (`view.json`, `shared.json`, `data/`,
-`window.json`…) сюда не попадают.
+Herdr's shipped mods and machine state (`view.json`, `shared.json`, `data/`,
+`window.json`, …) are not included.
 
-## Изменил настройку → сохранить в репо
+## Changed something → save it to the repo
 
 ```sh
 cd ~/herdr-setup
-./sync.sh diff      # что поменялось относительно репо
-./sync.sh export    # забрать свои файлы из ~/.config/herdr-app
+./sync.sh diff      # what changed compared to the repo
+./sync.sh export    # copy own files from ~/.config/herdr-app
 git add -A && git commit -m "..." && git push
 ```
 
-## Новый компьютер
+## New machine
 
-1. Установить Herdr и один раз его запустить (создаст `~/.config/herdr-app`).
-2. Поставить зависимости: `python3`, `claude`, `codex` (и войти в них).
-3. Склонировать и установить:
+1. Install Herdr and start it once (this creates `~/.config/herdr-app`).
+2. Install the dependencies: `python3`, `claude`, `codex` (and sign in to them).
+3. Clone and install:
    ```sh
    git clone git@github.com:Pavelkv94/herdr-setup.git ~/herdr-setup
    cd ~/herdr-setup && ./sync.sh install
    ```
-   Заменённые файлы сохраняются в `~/.config/herdr-app.backup-<время>/`.
-   Моды подхватываются сразу; если активный layout не переключился —
+   Files it replaces are backed up to `~/.config/herdr-app.backup-<time>/`.
+   Mods load right away; if the active layout didn't switch, press
    `ctrl-shift-l` → main-limits.
-4. Ключи — в обычном терминале (не через `!` в Claude Code: там нет ввода):
+4. Keys: add them in a regular terminal (not via `!` in Claude Code, which
+   has no input):
    ```sh
    security add-generic-password -U -a "$USER" -s elevenlabs-api-key -w
    ```
-   Cursor (`cursor-access-token`) и аккаунты Claude/Codex появляются после
-   входа в сами программы.
+   The Cursor token (`cursor-access-token`) and the Claude/Codex accounts
+   appear once you sign in to those apps.
 
-## Защита от утечек
+## Leak protection
 
-`.githooks/pre-commit` не даёт закоммитить строки, похожие на ключи/токены,
-домашние пути и файлы состояния. `./sync.sh install` включает его
-(`git config core.hooksPath .githooks`); на уже склонированном репо —
-выполнить эту команду вручную.
+`.githooks/pre-commit` blocks commits whose changes look like keys or
+tokens, contain home-directory paths, or add machine-state files.
+`./sync.sh install` turns it on (`git config core.hooksPath .githooks`);
+in an existing clone, run that command yourself.
