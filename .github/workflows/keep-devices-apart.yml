@@ -1,0 +1,28 @@
+# One branch per computer (see README). A pull request from one device branch
+# into another is closed at once: device branches are never merged.
+# Keep the list in sync with .githooks/pre-push.
+name: Keep device branches apart
+
+on:
+  pull_request_target:            # runs the base branch's copy; never checks out PR code
+    types: [opened, reopened, edited, synchronize]
+    branches: [macbook-air, macbook-pro]
+
+permissions:
+  pull-requests: write
+  issues: write
+
+jobs:
+  close:
+    if: contains(fromJSON('["macbook-air","macbook-pro"]'), github.event.pull_request.head.ref)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Close the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+          HEAD: ${{ github.event.pull_request.head.ref }}
+          BASE: ${{ github.event.pull_request.base.ref }}
+        run: |
+          gh pr close "$PR" --repo "$REPO" --comment "Device branches are never merged: \`$HEAD\` and \`$BASE\` are separate computers. Bring single changes over with \`git cherry-pick\`."

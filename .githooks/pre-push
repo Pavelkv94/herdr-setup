@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# One branch per computer, and they never take each other's commits: refuse a
+# push to a device branch that brings in commits the other device branch has
+# (a merge, a pull or a fast-forward from it). `git cherry-pick` stays fine —
+# it makes new commits. Keep the list in sync with
+# .github/workflows/keep-devices-apart.yml.
+set -euo pipefail
+
+DEVICES=(macbook-air macbook-pro)
+remote="$1"
+zero=0000000000000000000000000000000000000000
+
+is_device() { local d; for d in "${DEVICES[@]}"; do [ "$d" = "$1" ] && return 0; done; return 1; }
+
+while read -r _local_ref local_sha remote_ref remote_sha; do
+  [ "$local_sha" = "$zero" ] && continue          # deleting a branch
+  target="${remote_ref#refs/heads/}"
+  is_device "$target" || continue
+  for other in "${DEVICES[@]}"; do
+    [ "$other" = "$target" ] && continue
+    git fetch -q "$remote" "+refs/heads/$other:refs/remotes/$remote/$other" 2>/dev/null || true
+    other_sha="$(git rev-parse -q --verify "refs/remotes/$remote/$other" || true)"
+    [ -n "$other_sha" ] || continue
+    # The commits this push adds to $target (all of them for a new branch)…
+    if [ "$remote_sha" = "$zero" ]; then range=("$local_sha"); else range=("$local_sha" --not "$remote_sha"); fi
+    # …must not include any commit that is already on the other device branch.
+    while read -r c; do
+      if git merge-base --is-ancestor "$c" "$other_sha"; then
+        echo "pre-push: '$target' would get commits from '$other' ($(git log -1 --format='%h %s' "$c"))." >&2
+        echo "Device branches are never merged. Undo the merge (git reset --hard $remote/$target)" >&2
+        echo "and bring single changes over with git cherry-pick instead." >&2
+        exit 1
+      fi
+    done < <(git rev-list "${range[@]}")
+  done
+done
+exit 0
