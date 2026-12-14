@@ -19,13 +19,45 @@ from the macOS Keychain at run time.
 Herdr's shipped mods and machine state (`view.json`, `shared.json`, `data/`,
 `window.json`, …) are not included.
 
+## Branches = computers
+
+Each computer has its own accounts (the limits bar, the + menu), so each has
+its own branch, and they are equals:
+
+| Branch | Computer |
+|---|---|
+| `macbook-pro` | MacBook Pro (this branch; it used to be `main`) |
+| `macbook-air` | MacBook Air (the default branch on GitHub) |
+
+Device branches are **never merged**. Bring a shared mod improvement over as a
+single commit: `git cherry-pick <commit>`. What enforces it:
+- `.githooks/pre-push` refuses to push a device branch that picked up the
+  other one's commits (a merge, a `git pull` from the other branch);
+- the `keep-devices-apart` Action closes pull requests between them at once;
+- on GitHub they can't be deleted or rewritten with a force push.
+
+A new computer is a new branch: add it to the lists in `.githooks/pre-push`,
+`.github/workflows/keep-devices-apart.yml` and the branch rule on GitHub.
+
+**Once on the MacBook Pro**, after `main` was renamed to `macbook-pro`:
+
+```sh
+cd ~/herdr-setup
+git fetch --prune origin
+git branch -m main macbook-pro
+git branch -u origin/macbook-pro macbook-pro
+git remote set-head origin -a
+git pull
+git config core.hooksPath .githooks   # ./sync.sh install does this too
+```
+
 ## Changed something → save it to the repo
 
 ```sh
 cd ~/herdr-setup
 ./sync.sh diff      # what changed compared to the repo
 ./sync.sh export    # copy own files from ~/.config/herdr-app
-git add -A && git commit -m "..." && git push
+git add -A && git commit -m "..." && git push   # to this computer's branch
 ```
 
 ## New machine
@@ -35,7 +67,7 @@ git add -A && git commit -m "..." && git push
 3. Clone and install:
    ```sh
    git clone git@github.com:Pavelkv94/herdr-setup.git ~/herdr-setup
-   cd ~/herdr-setup && ./sync.sh install
+   cd ~/herdr-setup && git switch <this-computer's-branch> && ./sync.sh install
    ```
    Files it replaces are backed up to `~/.config/herdr-app.backup-<time>/`.
    Mods load right away; if the active layout didn't switch, press
