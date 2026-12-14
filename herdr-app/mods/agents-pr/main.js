@@ -887,6 +887,15 @@ export default class Agents extends View {
         .when(!open && (g.sleeping?.length ?? 0) > 0, (el) => el.child(div().text_color(t.dim).child(`💤 ${g.sleeping.length}`)))
         .when(!open && (g.terms?.length ?? 0) > 0, (el) => el.child(div().text_color(t.dim).child(`⌨ ${g.terms.length}`)))
         .child(div().flex_1())
+        // "+" next to a space: the new-tab menu (agents, terminal) for that space.
+        .when(g.id.startsWith("sp-"), (el) => el.child(div().id(`${g.id}-new`).size(18).flex_none().flex().items_center().justify_center()
+          .rounded(4).text_size(14).text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground))
+          .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+          .on_click((_e, cx) => {
+            cx.stop_propagation();
+            openOverlay({ mod: "new-menu-plus", kind: "popup", width: 250, height: 543, props: { space: g.id.slice(3) } });
+          })
+          .child("+")))
         .when(!open, (el) => el
           .when(!byPriority && top && top !== "idle", (el) => el.child(this.status(t, { status: top }, true)))
           .child(svg("mods/workspace-chrome/chevron-right.svg").size(11).flex_none().text_color(t.dim)));

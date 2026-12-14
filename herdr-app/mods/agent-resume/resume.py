@@ -86,6 +86,22 @@ def claude_title(path):
     return custom or ai
 
 
+def codex_flags(argv):
+    """Launch flags worth keeping on resume: approval mode, daemon, config profile."""
+    out, i = [], 0
+    while i < len(argv):
+        w = argv[i]
+        if w in ("--approve-for-me", "--no-daemon"):
+            out.append(w)
+        elif w in ("-p", "--profile") and i + 1 < len(argv):
+            out += [w, argv[i + 1]]
+            i += 1
+        elif w.startswith("--profile="):
+            out.append(w)
+        i += 1
+    return out
+
+
 def session_of(addr, agent):
     if agent == "claude":
         c = work.find_claude(addr)
@@ -100,7 +116,7 @@ def session_of(addr, agent):
         return None
     tuis = work._TUIS[0] if work._TUIS else {}
     argv = tuis.get(c["pid"], (None, []))[1]
-    flags = [w for w in argv if w in ("--approve-for-me", "--no-daemon")]
+    flags = codex_flags(argv)
     return {"sessionId": meta["id"], "configDir": None, "cwd": c.get("cwd") or meta.get("cwd"), "title": None, "argv": flags}
 
 

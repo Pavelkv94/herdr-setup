@@ -12,14 +12,19 @@ Active layout: `layouts/main-limits.json`. Own mods (not shipped by Herdr):
   "💤 …"); opening the tab resumes the session. State:
   `~/.local/state/herdr-sleep/sleeping.json`. Uses `agent-resume/resume.py`
   and `tasks/work.py`.
-- `agent-resume` — resumes agent sessions after a restart.
+- `agent-resume` — resumes agent sessions after a restart; Codex keeps
+  `--approve-for-me`, `--no-daemon` and `-p <profile>`.
 - `agents-pr` — agent list grouped by space, with PRs, sleeping agents,
-  plain terminals and agents' memory use (`mem.py`).
+  plain terminals and agents' memory use (`mem.py`); a "+" on each space
+  header opens `new-menu-plus` for that space.
+- `new-menu-plus` — new-tab menu: Claude CT / My, Codex "approve for me" and
+  Codex "cti" (`codex -p cti`, ~/.codex/cti.config.toml); plain Codex is
+  hidden. Takes an optional `space` prop.
 - `ai-limits` — bottom bar with Claude CT / Codex / Cursor limits (Claude My
   and ElevenLabs are hidden: commented out in `PROVIDERS`),
   wraps to more rows on narrow windows; subscription renewal in tooltips.
 - `tasks`, `messages`, `files-md`, `tab-list`, `tabs-plus`, `spaces-plus`,
-  `new-menu-plus`, `spotify`.
+  `spotify`.
 
 Needs on the machine: `python3`, `claude`, `codex`, `hc`. Keychain items
 the mods read (by name): `elevenlabs-api-key`, `cursor-access-token`,
