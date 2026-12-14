@@ -40,12 +40,13 @@ const REFRESH_MS = 120_000;
 const CLAUDE_REFRESH_MS = 300_000;
 const WARN_AT = [80, 95]; // toast once per window when crossing these
 
+// Hidden on request (2026-12-14): uncomment a line to bring it back.
 const PROVIDERS = [
   { id: "claude-work", label: "Claude CT", tag: "CT", icon: "icons/claude.svg", kind: "claude", keychain: "Claude Code-credentials", expect: "@customertimes.com" },
-  { id: "claude-personal", label: "Claude My", tag: "My", icon: "icons/claude.svg", kind: "claude", keychain: "Claude Code-credentials-f06fdfe0", expect: "@gmail.com" },
+  // { id: "claude-personal", label: "Claude My", tag: "My", icon: "icons/claude.svg", kind: "claude", keychain: "Claude Code-credentials-f06fdfe0", expect: "@gmail.com" },
   { id: "codex", label: "Codex", icon: "icons/codex.svg", kind: "codex" },
   { id: "cursor", label: "Cursor", icon: "icons/cursor.svg", tint: true, kind: "cursor" },
-  { id: "elevenlabs", label: "ElevenLabs", icon: "mods/ai-limits/elevenlabs.svg", tint: true, kind: "elevenlabs" },
+  // { id: "elevenlabs", label: "ElevenLabs", icon: "mods/ai-limits/elevenlabs.svg", tint: true, kind: "elevenlabs" },
 ];
 
 // ---------- helpers ----------

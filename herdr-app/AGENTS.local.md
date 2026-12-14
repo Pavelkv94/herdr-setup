@@ -15,7 +15,8 @@ Active layout: `layouts/main-limits.json`. Own mods (not shipped by Herdr):
 - `agent-resume` — resumes agent sessions after a restart.
 - `agents-pr` — agent list grouped by space, with PRs, sleeping agents,
   plain terminals and agents' memory use (`mem.py`).
-- `ai-limits` — bottom bar with Claude / Codex / Cursor / ElevenLabs limits,
+- `ai-limits` — bottom bar with Claude CT / Codex / Cursor limits (Claude My
+  and ElevenLabs are hidden: commented out in `PROVIDERS`),
   wraps to more rows on narrow windows; subscription renewal in tooltips.
 - `tasks`, `messages`, `files-md`, `tab-list`, `tabs-plus`, `spaces-plus`,
   `new-menu-plus`, `spotify`.
