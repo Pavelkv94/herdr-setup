@@ -33,7 +33,8 @@ Device branches are **never merged**. Bring a shared mod improvement over as a
 single commit: `git cherry-pick <commit>`. What enforces it:
 - `.githooks/pre-push` refuses to push a device branch that picked up the
   other one's commits (a merge, a `git pull` from the other branch);
-- the `keep-devices-apart` Action closes pull requests between them at once;
+- the `keep-devices-apart` Action is meant to close pull requests between
+  them at once;
 - on GitHub they can't be deleted or rewritten with a force push.
 
 A new computer is a new branch: add it to the lists in `.githooks/pre-push`,
