@@ -23,26 +23,33 @@ function shortcut(name) {
 }
 
 // new-menu-plus (clone of new-menu): extra launch variants.
-// - Codex also gets "approve for me": the sandbox stays, approval requests go to
-//   Codex's automatic reviewer.
-// - Claude Code is split by account: CT = ~/.claude (work), My = ~/.claude-account2.
-//   CT clears CLAUDE_CONFIG_DIR: setting it, even to ~/.claude, makes Claude look
-//   for a different Keychain login.
-const HOME = home();
+// - Codex runs only as "approve for me" (the sandbox stays, approval requests go to
+//   Codex's automatic reviewer), once per account.
+// - Claude Code: one account on this Mac (~/.claude). CLAUDE_CONFIG_DIR is
+//   cleared: setting it, even to ~/.claude, makes Claude look for a different
+//   Keychain login.
 const VARIANTS = {
-  codex: (a) => [a, { ...a, key: "codex-afm", tag: "approve for me", tone: "working", run: [...a.run, "--approve-for-me"] }],
-  claude: (a) => [
-    { ...a, key: "claude-ct", tag: "CT", run: ["env", "-u", "CLAUDE_CONFIG_DIR", ...a.run] },
-    { ...a, key: "claude-my", tag: "My", run: ["env", `CLAUDE_CONFIG_DIR=${HOME}/.claude-account2`, ...a.run] },
+  // Two accounts, both approve-for-me only: "Codex CT" (work, ~/.codex) and "Codex" (Gmail, CODEX_HOME=~/.codex-2).
+  // On another machine its own Codex login, the one there: a single entry.
+  codex: (a, remote) => remote ? [{ ...a, run: [...a.run, "--approve-for-me"] }] : [
+    { ...a, key: "codex-ct", name: "Codex CT", run: [...a.run, "--approve-for-me"] },
+    { ...a, key: "codex-my", name: "Codex", run: ["env", `CODEX_HOME=${home()}/.codex-2`, ...a.run, "--approve-for-me"] },
   ],
+  claude: (a) => [{ ...a, run: ["env", "-u", "CLAUDE_CONFIG_DIR", ...a.run] }],
 };
+// The space to start in: the one the opener named (agents-pr's "+" by a space), else the shown one.
+const target = () => (props()?.space && spaces().find(s => s.id === props().space)) || spaces().find(s => s.active);
+// Agents left out of the menu altogether.
+const HIDDEN = new Set(["antigravity"]);
 function withVariants(list) {
-  return list.flatMap(a => (a.installed && VARIANTS[a.key] ? VARIANTS[a.key](a) : [a]));
+  const remote = Boolean(target()?.machine);
+  return list.filter(a => !HIDDEN.has(a.key))
+    .flatMap(a => (a.installed && VARIANTS[a.key] ? VARIANTS[a.key](a, remote) : [a]));
 }
 
 export default class NewMenu extends View {
   init(_props, cx) {
-    const machine = spaces().find(s => s.active)?.machine;
+    const machine = target()?.machine;
     const where = machine ?? "";
     this.agents = shared(KNOWN)?.[where] ?? [];
     this.handle = cx.focus_handle();
@@ -65,9 +72,9 @@ export default class NewMenu extends View {
   }
   render() {
     const t = theme();
-    const space = spaces().find(s => s.active);
+    const space = target();
     const installed = withVariants(this.agents.filter(a => a.installed));
-    const choices = this.failed ? installed : [...installed, ...this.agents.filter(a => !a.installed).slice(0, 2)];
+    const choices = this.failed ? installed : [...installed, ...this.agents.filter(a => !a.installed && !HIDDEN.has(a.key)).slice(0, 2)];
     return v_flex().min_h(0).w_full().h(Math.min(491, 167 + Math.max(1, choices.length + (this.failed ? 1 : 0)) * 31)).bg(t.popover).p(5).text_size(12.8)
       .id("new-menu").track_focus(this.handle)
       .on_key_down((e) => {

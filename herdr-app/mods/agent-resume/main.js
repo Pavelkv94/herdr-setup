@@ -93,7 +93,7 @@ export default class AgentResume extends View {
       .child(v_flex().flex_1().min_w(0).gap(1)
         .child(div().text_size(12.5).text_color(t.foreground).truncate().child(p.title || NAME[p.agent] || p.agent))
         .child(div().text_size(11).text_color(t.dim).truncate()
-          .child(`${p.where ?? p.terminal}${p.configDir?.endsWith("-account2") ? " · My" : p.agent === "claude" ? " · CT" : ""}`)))
+          .child(`${p.where ?? p.terminal}`)))
       .child(busy
         ? div().flex_none().w(60).text_size(12).text_color(t.muted).child("…")
         : this.button(`resume-${p.terminal}`, "Resume", t, false, (cx) => this.act("restore", [p.terminal], cx)));

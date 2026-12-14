@@ -4,6 +4,7 @@
 #   ./sync.sh export   copy own files from ~/.config/herdr-app into ./herdr-app
 #   ./sync.sh install  copy ./herdr-app into ~/.config/herdr-app (backs up what it replaces)
 #   ./sync.sh diff     show what differs between the repo and the live config
+#   ./sync.sh voice    build the dictation helper (./voice) into ~/.local/bin/herdr-voice
 #
 # "Own files" = what Herdr does not ship: mods and layouts missing from
 # installed.json, keys.json, settings.json, own themes, AGENTS.local.md,
@@ -86,9 +87,28 @@ diff_() {
   if diff -ru "$SRC" "$DIFF_TMP/live"; then echo "repo and live config match"; fi
 }
 
+voice_() {
+  # The Voice buttons' helper: Swift + FluidAudio (Parakeet V3), whisper.cpp from Homebrew.
+  # The first build takes several minutes; later ones only rebuild what changed.
+  command -v whisper-server >/dev/null || echo "note: brew install whisper-cpp for the Whisper button" >&2
+  (cd "$REPO/voice" && swift build -c release --build-system native)
+  mkdir -p "$HOME/.local/bin"
+  install -m 755 "$REPO/voice/.build/release/herdr-voice" "$HOME/.local/bin/herdr-voice"
+  echo "installed $HOME/.local/bin/herdr-voice; loading Parakeet V3 once (downloads ~470 MB the first time)…"
+  "$HOME/.local/bin/herdr-voice" warm
+  local model="$HOME/Library/Application Support/whisper.cpp/models/ggml-large-v3-turbo-q8_0.bin"
+  if [ ! -f "$model" ]; then
+    echo "downloading the Whisper model (874 MB) to $model"
+    mkdir -p "$(dirname "$model")"
+    curl -fL --progress-bar -o "$model.part" \
+      https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q8_0.bin && mv "$model.part" "$model"
+  fi
+}
+
 case "${1:-}" in
   export)  export_ ;;
   install) install_ ;;
   diff)    diff_ ;;
-  *) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+  voice)   voice_ ;;
+  *) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac

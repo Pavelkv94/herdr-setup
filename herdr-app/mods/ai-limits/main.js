@@ -1,11 +1,13 @@
 // AI limits: a bottom strip with 5-hour / weekly / monthly usage of
-// Claude (two accounts), Codex and Cursor.
+// Claude, two Codex accounts and ElevenLabs. (Antigravity was removed from
+// PROVIDERS on 2026-12-14; its loader stays below, unused, to bring it back.)
 //
 // Data sources (tokens are read on every refresh, kept only in memory and sent
 // only to their own provider):
 //   Claude  — Keychain "Claude Code-credentials[-<hash>]" → api.anthropic.com/api/oauth/usage
 //   Codex   — ~/.codex/auth.json                         → chatgpt.com/backend-api/wham/usage
 //   Cursor  — Keychain "cursor-access-token"             → cursor.com/api/usage-summary
+//   Antigravity — `agy -p /usage --output-format json` (the CLI's own login)
 //   ElevenLabs — Keychain "elevenlabs-api-key" (User: Read) → api.elevenlabs.io/v1/user/subscription
 // Tokens are never refreshed here (that would log the CLIs out); an expired one
 // shows "open claude" until that CLI is used again.
@@ -14,7 +16,32 @@ import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { exec, readTextFile, home, theme, notify, focused, appHome, layout, run } from "herdr";
 
-const HANDY = "/Applications/Handy.app/Contents/MacOS/handy";
+// Dictation: our own helper (herdr-app/../voice, built by `./sync.sh voice`), one
+// button per engine so the two can be compared side by side.
+const VOICE = `${home()}/.local/bin/herdr-voice`;
+const LEVEL_BARS = 20; // the helper's 20 × 50 ms slots: the last second
+const ENGINES = [
+  { id: "parakeet", label: "Parakeet",
+    tip: "Parakeet V3 on the Neural Engine: fast, nothing kept in memory between dictations.\nEnglish words may come out in Cyrillic." },
+  { id: "whisper", label: "Whisper",
+    tip: "Whisper large-v3-turbo (whisper.cpp): English terms stay in Latin.\nKeeps ~1 GB loaded for 5 minutes after use." },
+];
+// Spotify around dictation: paused when a Voice button starts recording, played again
+// when it stops, only if it was Spotify playing that we paused. Never launches Spotify.
+const PAUSE_IF_PLAYING = `if application "Spotify" is running then
+  tell application "Spotify"
+    if player state is playing then
+      pause
+      return "paused"
+    end if
+  end tell
+end if
+return ""`;
+const PLAY = `if application "Spotify" is running then tell application "Spotify" to play`;
+async function spotify(script) {
+  const r = await exec("osascript", ["-e", script], { timeout: 5000 }).catch(() => null);
+  return r?.code === 0 && r.stdout.trim() === "paused";
+}
 const PINK = "#EC6FA9";
 
 const CONTEXT_MS = 5_000; // context fill of the focused agent
@@ -41,10 +68,9 @@ const CLAUDE_REFRESH_MS = 300_000;
 const WARN_AT = [80, 95]; // toast once per window when crossing these
 
 const PROVIDERS = [
-  { id: "claude-work", label: "Claude CT", tag: "CT", icon: "icons/claude.svg", kind: "claude", keychain: "Claude Code-credentials", expect: "@customertimes.com" },
-  { id: "claude-personal", label: "Claude My", tag: "My", icon: "icons/claude.svg", kind: "claude", keychain: "Claude Code-credentials-f06fdfe0", expect: "@gmail.com" },
-  { id: "codex", label: "Codex", icon: "icons/codex.svg", kind: "codex" },
-  { id: "cursor", label: "Cursor", icon: "icons/cursor.svg", tint: true, kind: "cursor" },
+  { id: "claude-personal", label: "Claude", icon: "icons/claude.svg", kind: "claude", keychain: "Claude Code-credentials", expect: "@gmail.com" },
+  { id: "codex", label: "Codex CT (work, ~/.codex)", tag: "CT", icon: "icons/codex.svg", kind: "codex", home: ".codex" },
+  { id: "codex-2", label: "Codex My (Gmail, ~/.codex-2)", tag: "My", icon: "icons/codex.svg", kind: "codex", home: ".codex-2" },
   { id: "elevenlabs", label: "ElevenLabs", icon: "mods/ai-limits/elevenlabs.svg", tint: true, kind: "elevenlabs" },
 ];
 
@@ -159,8 +185,11 @@ function claudeSubTip(o, creds) {
   return lines.join("\n");
 }
 
-async function loadCodex() {
-  const raw = await readTextFile(`${home()}/.codex/auth.json`);
+// Each Codex account lives in its own CODEX_HOME (p.home under ~), e.g.
+// `CODEX_HOME=~/.codex-2 codex login` for the second one.
+async function loadCodex(p) {
+  let raw = null;
+  try { raw = await readTextFile(`${home()}/${p.home ?? ".codex"}/auth.json`); } catch {}
   const t = raw && JSON.parse(raw).tokens;
   if (!t?.access_token) throw new Error("not logged in");
   const d = await getJson("https://chatgpt.com/backend-api/wham/usage", {
@@ -176,7 +205,7 @@ async function loadCodex() {
   if (rl.limit_reached) out.forEach((w) => (w.detail = "limit reached"));
   // Limit resets you can spend in Codex (/usage → reset); kept on the first
   // window so it survives the localStorage cache.
-  const tip = await cachedSub("codex", async () => {
+  const tip = await cachedSub(p.id, async () => {
     const r = await fetch(`https://chatgpt.com/backend-api/subscriptions?account_id=${encodeURIComponent(t.account_id ?? "")}`, {
       headers: { Authorization: `Bearer ${t.access_token}`, "ChatGPT-Account-Id": t.account_id ?? "", "User-Agent": "codex-cli" },
     });
@@ -280,7 +309,40 @@ async function loadElevenLabs() {
   }];
 }
 
-const LOADERS = { claude: loadClaude, codex: loadCodex, cursor: loadCursor, elevenlabs: loadElevenLabs };
+// Antigravity: the official CLI's /usage report (no model turn is run). The
+// desktop app's local server needs a CSRF token it never exposes, so the CLI
+// is the only supported reader. A fake `open` first on PATH and BROWSER keep a
+// lapsed login from popping a browser; the error says to run `agy` instead.
+const AGY_WINDOW = { weekly: "wk", daily: "day", monthly: "mo", five_hour: "5h", hourly: "1h" };
+async function loadAntigravity() {
+  const noOpen = `${appHome()}/mods/ai-limits/no-open`;
+  const r = await exec("/usr/bin/env", [
+    `PATH=${noOpen}:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin`, `BROWSER=${noOpen}/open`,
+    "AGY_CLI_DISABLE_AUTO_UPDATE=true",
+    "agy", "-p", "/usage", "--output-format", "json", "--print-timeout", "60s",
+  ], { cwd: "/tmp", timeout: 90_000 });
+  if (r.code === 127) throw new Error("agy not installed");
+  let d = null;
+  try { d = JSON.parse(r.stdout); } catch {}
+  const groups = d?.command?.data?.groups;
+  if (d?.status !== "SUCCESS" || !Array.isArray(groups)) {
+    throw new Error(/sign|login|auth/i.test(`${r.stdout}${r.stderr}`) ? "run agy to sign in" : "no data");
+  }
+  const out = [];
+  for (const g of groups) {
+    for (const b of g.buckets ?? []) {
+      if (b.remaining_fraction == null) continue;
+      const w = AGY_WINDOW[b.window] ?? String(b.window ?? "?").slice(0, 3);
+      out.push({ name: groups.length > 1 ? `${String(g.name).split(" ")[0]} ${w}` : w,
+        pct: (1 - b.remaining_fraction) * 100, resetsAt: toMs(b.reset_time) });
+    }
+  }
+  if (!out.length) throw new Error("no quota");
+  out[0].sub = { tip: groups.map((g) => `${g.name}: ${(g.buckets ?? []).map((b) => `${b.name} ${Math.round((b.remaining_fraction ?? 0) * 100)}%`).join(", ")}`).join("\n") };
+  return out;
+}
+
+const LOADERS = { claude: loadClaude, codex: loadCodex, cursor: loadCursor, elevenlabs: loadElevenLabs, antigravity: loadAntigravity };
 
 // ---------- view ----------
 
@@ -340,7 +402,10 @@ export default class AiLimits extends View {
   }
 
   // Claude's usage endpoint rate-limits hard; poll it less.
-  interval(p) { return p.kind === "claude" || p.kind === "elevenlabs" ? CLAUDE_REFRESH_MS : REFRESH_MS; }
+  interval(p) {
+    if (p.kind === "antigravity") return 600_000; // each check starts the agy CLI
+    return p.kind === "claude" || p.kind === "elevenlabs" ? CLAUDE_REFRESH_MS : REFRESH_MS;
+  }
 
   // Fetches every provider that is due. `force` (the ⟳ click) skips the
   // interval but never a 429 backoff.
@@ -454,47 +519,136 @@ export default class AiLimits extends View {
         .tooltip(`${d.error} · showing data from ${ago}m ago · next try in ${fmtLeft(this.next[p.id])}`).child("⚠")));
   }
 
-  // Voice: Handy (speech to text) toggled through its CLI, which signals the running
-  // app. Handy can't be asked whether it records, so `this.rec` is our own guess:
-  // started here, stopped here (Handy's own hotkey bypasses it).
-  voice(cx, how) {
+  // Voice: `herdr-voice record <engine>` listens until `herdr-voice stop`, prints the
+  // text and leaves it on the clipboard; Herdr's own paste puts it into the focused
+  // pane, then the clipboard gets back what it held. `this.rec` is exact: it lives
+  // as long as the helper does.
+  voice(cx, engine, how = "toggle") {
+    const rec = this.rec;
+    if (how === "cancel") {
+      if (rec?.phase === "rec") cx.spawn(async () => { await this.signalVoice("cancel"); });
+      return;
+    }
+    if (rec) {
+      if (rec.engine !== engine || rec.phase !== "rec") return;
+      rec.phase = "work";
+      this.resumeMusic();
+      cx.notify();
+      cx.spawn(async () => { await this.signalVoice("stop"); });
+      return;
+    }
+    this.voiceNote = null;
+    this.rec = { engine, at: Date.now(), phase: "rec" };
+    this.watchLevel(cx);
+    cx.notify();
+    // Music off while speaking: pause Spotify if it plays.
+    spotify(PAUSE_IF_PLAYING).then((paused) => {
+      if (paused && !this.rec) spotify(PLAY); else if (paused) this.spotifyPaused = true;
+    });
     cx.spawn(async (cx) => {
-      const up = await exec("pgrep", ["-x", "handy"]).then((r) => r.code === 0).catch(() => false);
-      if (!up) {
-        this.rec = null;
-        this.voiceNote = "Handy isn't running — starting it; click again in a moment.";
-        exec("open", ["-a", "Handy"]).catch(() => {});
-        cx.notify();
-        return;
+      const r = await exec(VOICE, ["record", engine], { timeout: 600000 })
+        .catch((e) => ({ code: -1, stdout: "", stderr: String(e?.message ?? e) }));
+      this.rec = null;
+      this.resumeMusic();
+      const text = r.stdout.trim();
+      if (r.code === 0 && text) {
+        run("terminal.paste");
+        exec(VOICE, ["restore-clipboard", "700"]).catch(() => {});
+      } else if (r.code !== 0 && r.code !== 2) {
+        this.voiceNote = r.code === -1 && !r.stderr.includes("herdr-voice")
+          ? `herdr-voice isn't installed: run ./sync.sh voice in ~/herdr-setup (${r.stderr})`
+          : r.stderr.trim().split("\n").pop() || `herdr-voice exited with ${r.code}`;
       }
-      this.voiceNote = null;
-      const flag = how === "cancel" ? "--cancel" : how === "post" ? "--toggle-post-process" : "--toggle-transcription";
-      await exec(HANDY, [flag]).catch(() => {});
-      this.rec = how === "cancel" || this.rec ? null : { how, at: Date.now() };
       cx.notify();
     });
   }
 
-  // The Voice button, right under the prompt: Handy dictation into the focused pane.
-  voiceEl(t) {
-    // A guess older than 10 minutes is surely stale (stopped with Handy's own hotkey).
-    if (this.rec && Date.now() - this.rec.at > 600000) this.rec = null;
+  // stop/cancel; a click right after the start can beat the helper's pid file.
+  async signalVoice(what) {
+    for (let i = 0; i < 10; i++) {
+      const r = await exec(VOICE, [what]).catch(() => null);
+      if (!r || r.code === 0 || !this.rec) return;
+      await exec("sleep", ["0.2"]).catch(() => {});
+    }
+  }
+
+  // The level meter's data: herdr-voice rewrites this file every 50 ms while it
+  // listens (20 slots, 0–100, newest last) and removes it when it stops.
+  watchLevel(cx) {
+    if (this.levelLoop) return;
+    this.levelLoop = true;
+    const path = `${home()}/Library/Caches/herdr-voice/level`;
+    cx.spawn(async (cx) => {
+      try {
+        while (this.rec?.phase === "rec") {
+          const raw = await readTextFile(path).catch(() => null);
+          const v = raw?.trim().split(/\s+/).map(Number).filter((n) => Number.isFinite(n));
+          if (v?.length) this.levels = v;
+          cx.notify();
+          await cx.sleep(66);
+        }
+      } finally {
+        this.levels = null;
+        this.levelLoop = false;
+        cx.notify();
+      }
+    });
+  }
+
+  resumeMusic() {
+    if (this.spotifyPaused) { this.spotifyPaused = false; spotify(PLAY); }
+  }
+
+  // One button per engine, right under the prompt: dictation into the focused pane.
+  voiceButton(t, e) {
     const rec = this.rec;
-    return h_flex().id("voice").flex_none().h(20).px(7).gap(4).items_center().rounded(5).text_size(11.5)
-      .border(1).border_color(PINK + (rec ? "cc" : "80"))
-      .bg(PINK + (rec ? "55" : "26")).text_color(PINK)
-      .hover((s) => s.bg(PINK + (rec ? "70" : "40")))
+    const mine = rec?.engine === e.id;
+    const working = mine && rec.phase === "work";
+    const other = Boolean(rec) && !mine;
+    const tip = this.voiceNote
+      ?? (working ? `${e.label}: transcribing…`
+        : mine ? `Recording (${e.label}) — click to stop and paste into the focused pane. × cancels.`
+        : other ? "Another recording is running."
+        : `${e.tip}\nClick to start, click again to paste the text into the focused pane.`);
+    return h_flex().id(`voice-${e.id}`).flex_none().h(20).px(7).gap(4).items_center().rounded(5).text_size(11.5)
+      .border(1).border_color(PINK + (mine ? "cc" : "80"))
+      .bg(PINK + (mine ? "55" : "26")).text_color(PINK)
+      .when(other, (el) => el.opacity(0.45))
+      .when(!other && !working, (el) => el.hover((s) => s.bg(PINK + (mine ? "70" : "40"))))
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-      .tooltip(this.voiceNote ?? (rec ? `Recording${rec.how === "post" ? " (AI cleanup)" : ""} — click to stop and paste into the focused pane. × cancels.`
-        : "Dictate with Handy: click to start, click again to paste the text into the focused pane.\nRight-click: dictate with Handy's AI post-processing."))
-      .on_click((_e, cx) => this.voice(cx, rec ? rec.how : "plain"))
-      .on_mouse_down("right", (_e, cx) => { if (!rec) this.voice(cx, "post"); })
+      .tooltip(tip)
+      .on_click((_e, cx) => this.voice(cx, e.id))
       .child(svg("mods/ai-limits/mic.svg").size(12))
-      .child(rec ? "Stop" : "Voice")
-      .when(Boolean(rec), (el) => el.child(div().id("voice-cancel").ml(2).px(3).rounded(4).text_color(t.muted)
+      .child(working ? "…" : mine ? "Stop" : e.label)
+      .when(mine && !working, (el) => el.child(div().id(`voice-cancel-${e.id}`).ml(2).px(3).rounded(4).text_color(t.muted)
         .hover((s) => s.bg(t.hover).text_color(t.foreground))
-        .on_click((_e, cx) => { cx.stop_propagation(); this.voice(cx, "cancel"); })
+        .on_click((_e, cx) => { cx.stop_propagation(); this.voice(cx, e.id, "cancel"); })
         .child("×")));
+  }
+
+  // Level meter right of the buttons: always there (flat when idle), so nothing
+  // shifts when a recording starts; bars move with the voice while listening.
+  levelEl(t) {
+    const rec = this.rec;
+    const live = rec?.phase === "rec" && this.levels;
+    const levels = live ? this.levels.slice(-LEVEL_BARS) : [];
+    const bars = [];
+    for (let i = 0; i < LEVEL_BARS; i++) {
+      const v = levels[i - (LEVEL_BARS - levels.length)] ?? 0;
+      bars.push(div().id(`lvl-${i}`).flex_none().w(2).rounded(1)
+        .h(live ? 2 + Math.round((Math.min(100, v) / 100) * 14) : 2)
+        .bg(live ? PINK + (v > 8 ? "e6" : "70") : rec ? PINK + "55" : t.border));
+    }
+    return h_flex().id("voice-level").flex_none().h(20).gap(1).items_center()
+      .tooltip(live ? "Microphone level" : rec ? "Transcribing…" : "Microphone level (while recording)")
+      .children(bars);
+  }
+
+  voiceEl(t) {
+    return h_flex().id("voice").flex_none().gap(4).items_center()
+      .children(ENGINES.map((e) => this.voiceButton(t, e)))
+      .child(div().flex_none().w(2))
+      .child(this.levelEl(t));
   }
 
   // The strip is as tall as its rows: one on a wide screen, two or more when the

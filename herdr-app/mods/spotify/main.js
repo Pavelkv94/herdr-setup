@@ -1,5 +1,6 @@
 // Spotify: a now-playing card for the sidebar — cover, track, artist, a progress
-// bar (click to seek) and previous / play-pause / next.
+// bar (click to seek), previous / play-pause / next, and volume: the speaker
+// mutes / unmutes, the small bar sets it (click, drag or scroll over it).
 //
 // It drives the Spotify desktop app through AppleScript (osascript); macOS asks
 // once to let Herdr control Spotify. The only network access is the cover
@@ -24,7 +25,7 @@ tell application "Spotify"
   try
     set t to current track
     set d to character id 31
-    return (player state as string) & d & (name of t) & d & (artist of t) & d & (album of t) & d & (duration of t) & d & (player position) & d & (artwork url of t) & d & (id of t)
+    return (player state as string) & d & (name of t) & d & (artist of t) & d & (album of t) & d & (duration of t) & d & (player position) & d & (artwork url of t) & d & (id of t) & d & (sound volume)
   on error
     return "none"
   end try
@@ -40,8 +41,8 @@ function fmt(ms) {
 
 function parse(out) {
   if (out === "closed" || out === "none") return { state: out };
-  const [state, name, artist, album, duration, position, art, id] = out.split("\u001f");
-  return { state, name, artist, album, duration: num(duration), position: num(position) * 1000, art, id, at: Date.now() };
+  const [state, name, artist, album, duration, position, art, id, volume] = out.split("\u001f");
+  return { state, name, artist, album, duration: num(duration), position: num(position) * 1000, art, id, volume: Math.round(num(volume)), at: Date.now() };
 }
 
 export default class Spotify extends View {
@@ -52,6 +53,11 @@ export default class Spotify extends View {
     this.width = 0;
     this.barWidth = 0;
     this.lastPoll = 0;
+    this.volBarWidth = 0;
+    this.volHold = 0; // until then a poll keeps the volume set here (Spotify lags a bit)
+    this.volSending = false;
+    this.volWanted = null;
+    this.unmuteTo = 50;
     if (checking()) return;
     this.refresh(cx);
     cx.timer.every(1000, (cx) => {
@@ -77,7 +83,9 @@ export default class Spotify extends View {
           const denied = /-1743|not authori[sz]ed/i.test(r.stderr);
           this.s = { state: denied ? "denied" : "error", error: r.stderr.trim() };
         } else {
+          const prev = this.s;
           this.s = parse(r.stdout.trim());
+          if (Date.now() < this.volHold && prev?.volume != null) this.s.volume = prev.volume;
           if (this.s.art && this.s.art !== this.coverUrl) await this.fetchCover(this.s.art);
         }
       } catch (e) {
@@ -139,6 +147,63 @@ export default class Spotify extends View {
     this.tell(`set player position to ${(ms / 1000).toFixed(1)}`, cx);
   }
 
+  // Shows the new volume at once and sends only the latest value, one
+  // osascript at a time, so a drag doesn't queue dozens of calls.
+  setVolume(v, cx) {
+    v = Math.round(Math.max(0, Math.min(100, v)));
+    if (!this.s) return;
+    this.s.volume = v;
+    this.volHold = Date.now() + 2000;
+    this.volWanted = v;
+    cx.notify();
+    if (this.volSending) return;
+    this.volSending = true;
+    cx.spawn(async () => {
+      while (this.volWanted != null) {
+        const want = this.volWanted;
+        this.volWanted = null;
+        try { await exec("osascript", ["-e", `tell application "Spotify" to set sound volume to ${want}`], { timeout: 5000 }); } catch (_) {}
+      }
+      this.volSending = false;
+      this.volHold = Date.now() + 1000;
+    });
+  }
+
+  toggleMute(cx) {
+    const v = this.s?.volume ?? 0;
+    if (v > 0) { this.unmuteTo = v; this.setVolume(0, cx); }
+    else this.setVolume(this.unmuteTo || 50, cx);
+  }
+
+  volumeAt(e, cx) {
+    const w = e.bounds?.size?.width ?? this.volBarWidth;
+    if (!w || e.local_position == null) return;
+    this.setVolume(clamp(e.local_position.x / w) * 100, cx);
+  }
+
+  volumeEl(t) {
+    const v = this.s?.volume ?? 0;
+    const icon = v === 0 ? "volume-mute" : v < 50 ? "volume-low" : "volume";
+    return h_flex().flex_none().gap(4).items_center()
+      .child(div().id("mute").size(16).flex_none().flex().items_center().justify_center().rounded(4)
+        .text_color(t.muted).cursor_pointer().hover((st) => st.text_color(t.foreground))
+        .tooltip(v === 0 ? "Unmute" : "Mute")
+        .on_click((_e, cx) => this.toggleMute(cx))
+        .child(svg(`mods/spotify/${icon}.svg`).size(13)))
+      .child(div().id("vol").w(64).h(8).flex().items_center().cursor_pointer()
+        .tooltip(`Volume ${v}%`)
+        .on_size_change((size, cx) => { this.volBarWidth = size.width / (settings().zoom || 1); })
+        .on_mouse_down("left", (e, cx) => this.volumeAt(e, cx))
+        .on_mouse_move((e, cx) => { if (e.pressed_button === "left") this.volumeAt(e, cx); })
+        .on_scroll_wheel((e, cx) => {
+          const dy = e.delta_lines?.y ?? e.delta.y / 20;
+          if (Math.abs(dy) < 0.01) return;
+          this.setVolume((this.s?.volume ?? v) + (dy > 0 ? 1 : -1) * Math.max(1, Math.round(Math.abs(dy) * 3)), cx);
+        })
+        .child(div().w_full().h(3).rounded_full().bg(t.border)
+          .child(div().h_full().rounded_full().bg(t.muted).w(Math.round((v / 100) * (this.volBarWidth || 64))))));
+  }
+
   button(id, icon, size, action, t, accent = false) {
     return div().id(id).size(26).flex_none().flex().items_center().justify_center().rounded_full()
       .text_color(accent ? t.foreground : t.muted).cursor_pointer()
@@ -196,13 +261,15 @@ export default class Spotify extends View {
           .child(this.button("prev", "prev", 11, (cx) => this.tell("previous track", cx), t))
           .child(this.button("play", playing ? "pause" : "play", 14, (cx) => this.togglePlay(cx), t, true))
           .child(this.button("next", "next", 11, (cx) => this.tell("next track", cx), t))))
-      .child(div().id("bar").h(8).w_full().flex().items_center().cursor_pointer()
+      .child(h_flex().w_full().gap(10).items_center()
+      .child(div().id("bar").h(8).flex_1().min_w(0).flex().items_center().cursor_pointer()
         .tooltip(`${fmt(elapsed)} / ${fmt(s.duration)} · ${s.album || ""}`)
         .on_size_change((size, cx) => { this.barWidth = size.width / (settings().zoom || 1); cx.notify(); })
         .on_mouse_down("left", (e, cx) => this.seek(e, cx))
         .child(div().w_full().h(3).rounded_full().bg(t.border)
           .child(div().id(`fill-${s.id}`).h_full().rounded_full().bg(playing ? GREEN : t.muted)
             .w(Math.round(target * this.barWidth))
-            .when(playing, (el) => el.transition("width", { duration: POLL_MS, easing: "linear" })))));
+            .when(playing, (el) => el.transition("width", { duration: POLL_MS, easing: "linear" })))))
+      .when(this.s?.volume != null, (el) => el.child(this.volumeEl(t))));
   }
 }

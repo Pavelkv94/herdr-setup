@@ -1,11 +1,12 @@
 // tab-list: the tabs of the active space as a dropdown (opened from tabs-plus),
 // and the right-click menu of a row in the Agents list.
-// props { mode: "tabs" } | { mode: "agent", tab, space, name }.
+// props { mode: "tabs" } | { mode: "agent", tab, space, name }
+//   | { mode: "child", terminal, space, name, kept, tied }: a sub-agent's menu (agents-pr).
 // Closing always asks first (the shipped confirm dialog): it ends the tab's agents.
 
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { spaces, panes, agents, run, openOverlay, closeOverlay, props, theme, shared } from "herdr";
+import { spaces, panes, agents, run, openOverlay, closeOverlay, props, theme, shared, exec, home } from "herdr";
 
 const clean = (s) => (s ?? "").replace(/^[^\p{L}\p{N}]+/u, "").trim();
 function liveTitle(l) {
@@ -105,11 +106,32 @@ export default class TabList extends View {
       .child(item("ag-close", "mods/pane/close.svg", "Close tab…", () => askClose(p.tab, p.name ?? "this tab"), true));
   }
 
+  // A sub-agent (a child session started with `hc run`): detach it into a chat of
+  // its own. It gets a tab in its parent's space (if it has none yet) and the label
+  // `detached=1`, which agents-pr reads to stop nesting it under the parent.
+  child(t) {
+    const p = props();
+    const detach = () => {
+      if (!p.kept) { if (p.space) run("space.select", { id: p.space }); run("terminal.keep", { terminal: p.terminal, place: "tab" }); }
+      else run("pane.focus", { terminal: p.terminal });
+      const args = ["label", p.terminal, "detached=1"];
+      exec("hc", args).then((r) => (r.code === 0 ? r : exec(`${home()}/.local/bin/hc`, args))).catch(() => exec(`${home()}/.local/bin/hc`, args).catch(() => {}));
+    };
+    return v_flex().w_full().h(p.tied ? 104 : 74).p(5).gap(1)
+      .child(div().px(9).pt(3).pb(4).text_size(11).text_color(t.dim).truncate().child(p.name ?? "Sub-agent"))
+      .child(h_flex().id("ch-detach").h(30).px(9).gap(10).rounded(7).items_center().flex_none()
+        .text_color(t.foreground).hover(s => s.bg(t.selected))
+        .on_click(() => { this.done(); detach(); })
+        .child(svg("mods/messages/branch.svg").size(13)).child("Открепить в отдельный чат"))
+      .when(Boolean(p.tied), el => el.child(div().px(9).pt(2).text_size(11).text_color(t.dim)
+        .child("Закроется вместе с родительским чатом")));
+  }
+
   render() {
     const t = theme();
     const p = props() ?? {};
     return div().id("tab-list").w_full().bg(t.popover).text_size(12.8).track_focus(this.handle)
       .on_key_down((e, cx) => { if (e.key === "escape") { this.done(); cx.stop_propagation(); } })
-      .child(p.mode === "agent" ? this.agent(t) : this.tabs(t));
+      .child(p.mode === "agent" ? this.agent(t) : p.mode === "child" ? this.child(t) : this.tabs(t));
   }
 }

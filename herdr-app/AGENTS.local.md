@@ -15,13 +15,17 @@ Active layout: `layouts/main-limits.json`. Own mods (not shipped by Herdr):
 - `agent-resume` — resumes agent sessions after a restart.
 - `agents-pr` — agent list grouped by space, with PRs, sleeping agents,
   plain terminals and agents' memory use (`mem.py`).
-- `ai-limits` — bottom bar with Claude / Codex / Cursor / ElevenLabs limits,
+- `ai-limits` — bottom bar with Claude / Codex CT+My / Antigravity / ElevenLabs limits,
   wraps to more rows on narrow windows; subscription renewal in tooltips.
 - `tasks`, `messages`, `files-md`, `tab-list`, `tabs-plus`, `spaces-plus`,
   `new-menu-plus`, `spotify`.
 
-Needs on the machine: `python3`, `claude`, `codex`, `hc`. Keychain items
-the mods read (by name): `elevenlabs-api-key`, `cursor-access-token`,
-`Claude Code-credentials[-<hash>]`; Codex reads `~/.codex/auth.json`.
-Claude accounts: CT = `env -u CLAUDE_CONFIG_DIR claude`,
-My = `CLAUDE_CONFIG_DIR=~/.claude-account2 claude`.
+Needs on the machine: `python3`, `claude`, `codex`, `agy`, `hc`. Keychain items
+the mods read (by name): `elevenlabs-api-key`,
+`Claude Code-credentials`; Codex reads `~/.codex/auth.json` and `~/.codex-2/auth.json`.
+Claude account: one, `~/.claude` (`env -u CLAUDE_CONFIG_DIR claude`).
+Codex accounts: CT = `~/.codex`, My = `CODEX_HOME=~/.codex-2 codex`.
+The + menu (new-menu-plus) offers Codex only with `--approve-for-me`: "Codex CT"
+(`~/.codex`) and "Codex" (`CODEX_HOME=~/.codex-2`; local spaces only). tasks/work.py
+finds sessions in every `~/.codex*` home; resume, sleep and Messages branches reopen
+a chat with its own `CODEX_HOME`.

@@ -5,6 +5,9 @@
     "version": "0.1.15"
   },
   "type": "row",
+  "link_handlers": [
+    "files-md"
+  ],
   "children": [
     {
       "id": "sidebar",
@@ -14,7 +17,7 @@
           "id": "brand",
           "type": "block",
           "content": {
-            "mod": "workspace-chrome"
+            "mod": "workspace-chrome-plus"
           },
           "size": {
             "px": 46
@@ -64,13 +67,13 @@
           "id": "sidebar-footer",
           "type": "block",
           "content": {
-            "mod": "workspace-chrome",
+            "mod": "workspace-chrome-plus",
             "props": {
               "footer": true
             }
           },
           "size": {
-            "px": 69
+            "px": 41
           }
         }
       ],

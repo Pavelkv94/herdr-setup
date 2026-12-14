@@ -1,0 +1,4 @@
+#!/bin/sh
+# Stands in for `open`/`xdg-open` while ai-limits runs `agy /usage`, so a
+# background quota check never pops a browser sign-in.
+exit 1

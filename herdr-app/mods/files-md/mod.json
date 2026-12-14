@@ -3,5 +3,11 @@
   "cloned_from": {
     "name": "files",
     "version": "0.1.15"
-  }
+  },
+  "link_handlers": [
+    {
+      "kind": "file",
+      "pattern": "(?i)\\.(mp4|m4v|mov|mkv|webm|avi|wmv|flv|mpe?g|3gp|ogv|mts|m2ts)$"
+    }
+  ]
 }

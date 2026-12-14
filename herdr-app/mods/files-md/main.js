@@ -2,9 +2,12 @@
 import { View, div, svg } from "gpui-kit";
 // files-md: a clone of Herdr's Files with a Preview / Edit switch for Markdown.
 import { v_flex, h_flex, Editor, EditorState, TextView } from "gpui-base";
-import { spaces, panes, focused, exec, readTextFile, writeTextFile, watchFolder, theme, settings, window } from "herdr";
+import { spaces, panes, focused, exec, readTextFile, writeTextFile, watchFolder, theme, settings, window, appHome, notify } from "herdr";
 
 const MD = /\.(md|markdown|mdx)$/i;
+// Videos play over the screen (play.py opens player.swift, built once into an app). Not .ts: that's TypeScript here.
+const VIDEO = /\.(mp4|m4v|mov|mkv|webm|avi|wmv|flv|mpe?g|3gp|ogv|mts|m2ts)$/i;
+const VIDEO_TIP = "Открыть поверх экрана\nEsc или q — закрыть · пробел — пауза · окно можно двигать и тянуть за край";
 const CALLOUT_ICON = { note: "📝", info: "ℹ️", tip: "💡", hint: "💡", important: "❗", warning: "⚠️", caution: "⚠️", danger: "⛔", error: "⛔", bug: "🐞", example: "📋", quote: "💬", success: "✅", check: "✅", question: "❓", todo: "☑️", abstract: "📄", summary: "📄" };
 
 // Obsidian-flavoured bits that plain Markdown doesn't draw: front matter,
@@ -306,6 +309,19 @@ export default class Files extends View {
     });
   }
 
+  // A video: over the screen, this computer only (a remote file isn't here to play).
+  play(path, cx) {
+    if (this.on) { this.show(path); this.fileError = "Видео на другой машине: здесь его не воспроизвести"; cx.notify(); return; }
+    cx.spawn(async () => {
+      try {
+        const r = await exec("python3", ["-I", `${appHome()}/mods/files-md/play.py`, `${this.root}/${path}`], { timeout: 300_000 }); // the first one builds the player
+        if (r.code !== 0) throw new Error(r.stderr || `exit ${r.code}`);
+      } catch (e) {
+        notify({ title: "Не удалось открыть видео", body: String(e?.message ?? e).slice(0, 200), level: "error" });
+      }
+    });
+  }
+
   // Opens Finder with the item selected (the folder itself for "").
   reveal(path) {
     if (!this.root || this.on) return;
@@ -317,11 +333,13 @@ export default class Files extends View {
     for (const entry of this.entries.get(prefix) ?? []) {
       if (out.length >= TOTAL) break;
       const path = prefix ? `${prefix}/${entry.name}` : entry.name, open = this.folders.has(path), mark = this.marks[`${this.root}/${path}`];
+      const video = !entry.dir && VIDEO.test(entry.name);
       out.push(h_flex().id(`file-${path}`).h(28).flex_none().pl(8 + depth * 18).pr(8).gap(7).items_center().rounded(7).cursor_pointer().hover(s => s.bg(t.hover))
-        .on_click((_e, cx) => entry.dir ? this.toggle(path, cx) : this.show(path, cx))
+        .when(video, el => el.tooltip(VIDEO_TIP))
+        .on_click((_e, cx) => entry.dir ? this.toggle(path, cx) : video ? this.play(path, cx) : this.show(path, cx))
         .on_mouse_down("right", () => this.reveal(path))
         .child(entry.dir ? svg(`mods/files-md/chevron-${open ? "down" : "right"}.svg`).size(12).flex_none().text_color(t.dim) : div().w(12).flex_none())
-        .child(svg(`mods/files-md/${entry.dir ? "folder" : "file"}.svg`).size(14).flex_none().text_color(t.muted))
+        .child(svg(`mods/files-md/${entry.dir ? "folder" : video ? "video" : "file"}.svg`).size(14).flex_none().text_color(video ? t.ansi5 : t.muted))
         .child(div().flex_1().min_w(0).truncate().child(entry.name))
         .when(Boolean(mark), el => el.child(div().text_size(11).text_color(mark === "A" ? t.ansi2 : mark === "D" || mark === "U" ? t.ansi1 : t.blocked).child(mark))));
       if (entry.dir && open) this.rows(path, depth + 1, out, t);

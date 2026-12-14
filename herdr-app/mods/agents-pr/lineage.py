@@ -95,7 +95,7 @@ def copied_from(path, sid):
 
 
 def codex_parent(sid):
-    for f in glob.glob(os.path.join(os.path.expanduser("~"), ".codex", "sessions", "*", "*", "*", f"rollout-*{sid}*.jsonl")):
+    for f in work.rollouts(f"rollout-*{sid}*"):
         try:
             return (json.loads(open(f).readline()).get("payload") or {}).get("forked_from_id")
         except Exception:

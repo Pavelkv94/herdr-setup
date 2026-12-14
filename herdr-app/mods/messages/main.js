@@ -10,7 +10,7 @@ import { exec, focused, run, notify, theme, appHome, home } from "herdr";
 
 const POLL_MS = 4000;
 const PREVIEW = 160; // characters; the card also clips to two lines
-const ACCOUNTS = { ".claude": "Claude CT", ".claude-account2": "Claude My" };
+const ACCOUNTS = { ".claude": "Claude" };
 
 const script = () => `${appHome()}/mods/messages/session.py`;
 
@@ -84,7 +84,9 @@ export default class Messages extends View {
         const r = await exec("python3", ["-I", script(), "branch", term, msg.uuid], { timeout: 30_000 });
         const b = JSON.parse(r.stdout || "{}");
         if (b.error || !b.sessionId) throw new Error(b.error || r.stderr || "branch failed");
-        const argv = b.agent === "codex" ? ["codex", "resume", b.sessionId]
+        // Codex: the same account (CODEX_HOME), in approve-for-me mode like the + menu.
+        const codexArgv = ["codex", "resume", "--approve-for-me", b.sessionId];
+        const argv = b.agent === "codex" ? (!b.codexHome || b.codexHome === `${home()}/.codex` ? codexArgv : ["env", `CODEX_HOME=${b.codexHome}`, ...codexArgv])
           : b.configDir === `${home()}/.claude` ? ["claude", "--resume", b.sessionId]
           : ["env", `CLAUDE_CONFIG_DIR=${b.configDir}`, "claude", "--resume", b.sessionId];
         run("tab.new", { folder: b.cwd || d.cwd, argv, name: `⑂ ${preview(msg.text).slice(0, 24)}` });
@@ -124,7 +126,7 @@ export default class Messages extends View {
     const t = theme();
     if ((focused()?.terminal ?? null) !== this.term && !this.busy) this.load(cx);
     const d = this.data, msgs = d?.messages ?? [];
-    const who = d?.agent === "claude" ? this.account() : d?.agent === "codex" ? "Codex" : null;
+    const who = d?.agent === "claude" ? this.account() : d?.agent === "codex" ? (!d.codexHome || d.codexHome === `${home()}/.codex` ? "Codex CT" : "Codex") : null;
     const firstMine = msgs.findIndex((m) => m.role === "user");
     return v_flex().id("messages").size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border).text_color(t.foreground).text_size(13)
       .child(h_flex().h(42).flex_none().px(14).gap(8).items_center().border_b(1).border_color(t.border)

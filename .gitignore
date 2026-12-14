@@ -4,3 +4,5 @@ __pycache__/
 *.d.ts
 .DS_Store
 herdr-app.tmp/
+voice/.build/
+voice/.swiftpm/

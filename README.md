@@ -18,13 +18,32 @@
 Встроенные моды Herdr и состояние машины (`view.json`, `shared.json`, `data/`,
 `window.json`…) сюда не попадают.
 
+## Ветки = компьютеры
+
+У каждого компьютера свои аккаунты (лимиты внизу, меню «+»), поэтому у каждого
+своя ветка: `main` — исходная конфигурация, `macbook-air` — MacBook Air.
+На компьютере держите checkout своей ветки; общие улучшения модов переносите
+между ветками через `git cherry-pick`.
+
+## Голосовой ввод (кнопки Parakeet / Whisper)
+
+Кнопки внизу пишут голос через свою программу `voice/` (Swift + FluidAudio).
+
+```sh
+brew install whisper-cpp   # для кнопки Whisper
+./sync.sh voice            # сборка → ~/.local/bin/herdr-voice, докачивает модели
+```
+
+Первая сборка — несколько минут. Журнал диктовок:
+`~/Library/Caches/herdr-voice/history.jsonl`.
+
 ## Изменил настройку → сохранить в репо
 
 ```sh
 cd ~/herdr-setup
 ./sync.sh diff      # что поменялось относительно репо
 ./sync.sh export    # забрать свои файлы из ~/.config/herdr-app
-git add -A && git commit -m "..." && git push
+git add -A && git commit -m "..." && git push   # в ветку этого компьютера
 ```
 
 ## Новый компьютер
@@ -34,7 +53,7 @@ git add -A && git commit -m "..." && git push
 3. Склонировать и установить:
    ```sh
    git clone git@github.com:Pavelkv94/herdr-setup.git ~/herdr-setup
-   cd ~/herdr-setup && ./sync.sh install
+   cd ~/herdr-setup && git switch <ветка-компьютера> && ./sync.sh install
    ```
    Заменённые файлы сохраняются в `~/.config/herdr-app.backup-<время>/`.
    Моды подхватываются сразу; если активный layout не переключился —

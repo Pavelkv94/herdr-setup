@@ -95,13 +95,16 @@ def session_of(addr, agent):
     c = work.find_codex(addr)
     if not c or not c.get("main"):
         return None
-    _f, meta = c["main"]
+    f, meta = c["main"]
     if not meta.get("id"):
         return None
     tuis = work._TUIS[0] if work._TUIS else {}
     argv = tuis.get(c["pid"], (None, []))[1]
     flags = [w for w in argv if w in ("--approve-for-me", "--no-daemon")]
-    return {"sessionId": meta["id"], "configDir": None, "cwd": c.get("cwd") or meta.get("cwd"), "title": None, "argv": flags}
+    # configDir: the CODEX_HOME of a second Codex account (~/.codex-2), None for ~/.codex.
+    h = work.codex_home_of(f)
+    home = None if work.default_codex_home(h) else h
+    return {"sessionId": meta["id"], "configDir": home, "cwd": c.get("cwd") or meta.get("cwd"), "title": None, "argv": flags}
 
 
 def snapshot():
@@ -149,7 +152,9 @@ def snapshot():
 def command(rec):
     sid = rec["sessionId"]
     if rec["agent"] == "codex":
-        return shlex.join(["codex", "resume", *rec.get("argv", []), sid])
+        cmd = ["codex", "resume", *rec.get("argv", []), sid]
+        h = rec.get("configDir")
+        return shlex.join(cmd if work.default_codex_home(h) else ["env", f"CODEX_HOME={h}", *cmd])
     cfg = rec.get("configDir")
     if not cfg or os.path.realpath(cfg) == os.path.realpath(os.path.join(HOME, ".claude")):
         # Setting CLAUDE_CONFIG_DIR, even to ~/.claude, makes Claude look for another Keychain login.
