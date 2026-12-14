@@ -1,86 +1,96 @@
 # herdr-setup
 
-Моя кастомизация [Herdr](https://herdr.dev): свои моды, layout, клавиши,
-настройки и тема. Ключей и токенов здесь нет — моды читают их из Keychain.
+My [Herdr](https://herdr.dev) customization: own mods, layout, keys,
+settings and theme. No keys or tokens are stored here: the mods read them
+from the macOS Keychain at run time.
 
-## Что внутри
+## What's inside
 
-`herdr-app/` повторяет структуру `~/.config/herdr-app`, но только свои файлы:
+`herdr-app/` mirrors `~/.config/herdr-app`, with only my own files:
 
-| Путь | Что это |
+| Path | What it is |
 |---|---|
-| `herdr-app/mods/` | свои моды: agent-sleep (сон агентов), agents-pr (список агентов + память), ai-limits (лимиты внизу), tasks, messages и др. |
-| `herdr-app/layouts/main-limits.json` | основной layout |
-| `herdr-app/keys.json`, `settings.json` | клавиши и настройки |
-| `herdr-app/themes/` | своя тема |
-| `herdr-app/AGENTS.local.md` | заметки о настройке для агентов |
+| `herdr-app/mods/` | own mods: agent-sleep (puts idle agents to sleep), agents-pr (agent list + memory use), ai-limits (usage limits bar, dictation buttons), tasks, messages and more |
+| `herdr-app/layouts/main-limits.json` | the main layout |
+| `herdr-app/keys.json`, `settings.json` | key bindings and settings |
+| `herdr-app/themes/` | own theme |
+| `herdr-app/AGENTS.local.md` | notes on this setup for agents |
+| `voice/` | `herdr-voice`, the dictation helper behind the Parakeet / Whisper buttons |
+| `sync.sh` | `install`, `export`, `diff` between this repo and Herdr; `voice` builds the helper |
 
-Встроенные моды Herdr и состояние машины (`view.json`, `shared.json`, `data/`,
-`window.json`…) сюда не попадают.
+Herdr's shipped mods and machine state (`view.json`, `shared.json`, `data/`,
+`window.json`, …) are not included.
 
-## Ветки = компьютеры
+## Branches = computers
 
-У каждого компьютера свои аккаунты (лимиты внизу, меню «+»), поэтому у каждого
-своя ветка, и обе равноправны:
+Each computer has its own accounts (the limits bar, the + menu), so each has
+its own branch, and they are equals:
 
-| Ветка | Компьютер |
+| Branch | Computer |
 |---|---|
-| `macbook-air` | MacBook Air (ветка по умолчанию на GitHub) |
-| `macbook-pro` | MacBook Pro |
+| `macbook-air` | MacBook Air (this branch; the default branch on GitHub) |
+| `macbook-pro` | MacBook Pro (it used to be `main`) |
 
-Ветки компьютеров **никогда не сливаются**. Общее улучшение мода переносите
-отдельным коммитом: `git cherry-pick <коммит>`. Защита:
-- `.githooks/pre-push` не даст запушить ветку компьютера, в которую попали
-  коммиты другой (merge, `git pull` из чужой ветки);
-- Action `keep-devices-apart` сразу закрывает pull request между ними;
-- на GitHub их нельзя удалить и переписать force push'ем.
+Device branches are **never merged**. Bring a shared mod improvement over as a
+single commit: `git cherry-pick <commit>`. What enforces it:
+- `.githooks/pre-push` refuses to push a device branch that picked up the
+  other one's commits (a merge, a `git pull` from the other branch);
+- the `keep-devices-apart` Action is meant to close pull requests between
+  them at once;
+- on GitHub they can't be deleted or rewritten with a force push.
 
-Новый компьютер = новая ветка: добавьте её в списки в `.githooks/pre-push`,
-`.github/workflows/keep-devices-apart.yml` и в правило веток на GitHub.
+A new computer is a new branch: add it to the lists in `.githooks/pre-push`,
+`.github/workflows/keep-devices-apart.yml` and the branch rule on GitHub.
 
-## Голосовой ввод (кнопки Parakeet / Whisper)
+## Dictation (the Parakeet / Whisper buttons)
 
-Кнопки внизу пишут голос через свою программу `voice/` (Swift + FluidAudio).
+The buttons in the bottom bar record through our own helper in `voice/`
+(Swift + [FluidAudio](https://github.com/FluidInference/FluidAudio)):
+Parakeet V3 runs on the Neural Engine and keeps nothing in memory between
+dictations; Whisper large-v3-turbo runs in a local whisper.cpp server that
+unloads after 5 idle minutes. A level meter next to the buttons shows the
+microphone while recording; the text is pasted into the focused pane.
 
 ```sh
-brew install whisper-cpp   # для кнопки Whisper
-./sync.sh voice            # сборка → ~/.local/bin/herdr-voice, докачивает модели
+brew install whisper-cpp   # for the Whisper button
+./sync.sh voice            # builds ~/.local/bin/herdr-voice, downloads missing models
 ```
 
-Первая сборка — несколько минут. Журнал диктовок:
-`~/Library/Caches/herdr-voice/history.jsonl`.
+The first build takes a few minutes. Every dictation is logged to
+`~/Library/Caches/herdr-voice/history.jsonl` (engine, length, time, text).
 
-## Изменил настройку → сохранить в репо
+## Changed something → save it to the repo
 
 ```sh
 cd ~/herdr-setup
-./sync.sh diff      # что поменялось относительно репо
-./sync.sh export    # забрать свои файлы из ~/.config/herdr-app
-git add -A && git commit -m "..." && git push   # в ветку этого компьютера
+./sync.sh diff      # what changed compared to the repo
+./sync.sh export    # copy own files from ~/.config/herdr-app
+git add -A && git commit -m "..." && git push   # to this computer's branch
 ```
 
-## Новый компьютер
+## New machine
 
-1. Установить Herdr и один раз его запустить (создаст `~/.config/herdr-app`).
-2. Поставить зависимости: `python3`, `claude`, `codex` (и войти в них).
-3. Склонировать и установить:
+1. Install Herdr and start it once (this creates `~/.config/herdr-app`).
+2. Install the dependencies: `python3`, `claude`, `codex` (and sign in to them).
+3. Clone and install:
    ```sh
    git clone git@github.com:Pavelkv94/herdr-setup.git ~/herdr-setup
-   cd ~/herdr-setup && git switch <ветка-компьютера> && ./sync.sh install
+   cd ~/herdr-setup && git switch <this-computer's-branch> && ./sync.sh install
    ```
-   Заменённые файлы сохраняются в `~/.config/herdr-app.backup-<время>/`.
-   Моды подхватываются сразу; если активный layout не переключился —
+   Files it replaces are backed up to `~/.config/herdr-app.backup-<time>/`.
+   Mods load right away; if the active layout didn't switch, press
    `ctrl-shift-l` → main-limits.
-4. Ключи — в обычном терминале (не через `!` в Claude Code: там нет ввода):
+4. Keys: add them in a regular terminal (not via `!` in Claude Code, which
+   has no input):
    ```sh
    security add-generic-password -U -a "$USER" -s elevenlabs-api-key -w
    ```
-   Cursor (`cursor-access-token`) и аккаунты Claude/Codex появляются после
-   входа в сами программы.
+   The Claude/Codex accounts appear once you sign in to those apps.
+5. Dictation: `./sync.sh voice` (see above).
 
-## Защита от утечек
+## Leak protection
 
-`.githooks/pre-commit` не даёт закоммитить строки, похожие на ключи/токены,
-домашние пути и файлы состояния. `./sync.sh install` включает его
-(`git config core.hooksPath .githooks`); на уже склонированном репо —
-выполнить эту команду вручную.
+`.githooks/pre-commit` blocks commits whose changes look like keys or
+tokens, contain home-directory paths, or add machine-state files.
+`./sync.sh install` turns it on (`git config core.hooksPath .githooks`);
+in an existing clone, run that command yourself.
