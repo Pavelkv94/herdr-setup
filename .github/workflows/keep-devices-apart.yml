@@ -4,25 +4,25 @@
 name: Keep device branches apart
 
 on:
-  pull_request_target:            # runs the base branch's copy; never checks out PR code
+  pull_request_target:
     types: [opened, reopened, edited, synchronize]
-    branches: [macbook-air, macbook-pro]
 
 permissions:
   pull-requests: write
-  issues: write
 
 jobs:
   close:
-    if: contains(fromJSON('["macbook-air","macbook-pro"]'), github.event.pull_request.head.ref)
     runs-on: ubuntu-latest
     steps:
-      - name: Close the pull request
+      - name: Close pull requests between device branches
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
           REPO: ${{ github.repository }}
-          HEAD: ${{ github.event.pull_request.head.ref }}
-          BASE: ${{ github.event.pull_request.base.ref }}
+          FROM: ${{ github.event.pull_request.head.ref }}
+          INTO: ${{ github.event.pull_request.base.ref }}
         run: |
-          gh pr close "$PR" --repo "$REPO" --comment "Device branches are never merged: \`$HEAD\` and \`$BASE\` are separate computers. Bring single changes over with \`git cherry-pick\`."
+          devices=" macbook-air macbook-pro "
+          case "$devices" in *" $FROM "*) ;; *) echo "not from a device branch"; exit 0 ;; esac
+          case "$devices" in *" $INTO "*) ;; *) echo "not into a device branch"; exit 0 ;; esac
+          gh pr close "$PR" --repo "$REPO" --comment "Device branches are never merged: $FROM and $INTO are separate computers. Bring single changes over with git cherry-pick."
