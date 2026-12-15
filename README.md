@@ -44,19 +44,23 @@ A new computer is a new branch: add it to the lists in `.githooks/pre-push`,
 
 ## Dictation (the Parakeet / Whisper buttons)
 
-The buttons in the bottom bar record through our own helper in `voice/`
-(Swift + [FluidAudio](https://github.com/FluidInference/FluidAudio)):
-Parakeet V3 runs on the Neural Engine and keeps nothing in memory between
-dictations; Whisper large-v3-turbo runs in a local whisper.cpp server that
-unloads after 5 idle minutes. A level meter next to the buttons shows the
-microphone while recording; the text is pasted into the focused pane.
+The buttons in the bottom bar record through our own Swift helper in `voice/`.
+Parakeet V3 ([FluidAudio](https://github.com/FluidInference/FluidAudio)) and
+Whisper large-v3-turbo ([WhisperKit](https://github.com/argmaxinc/argmax-oss-swift))
+both run on the Neural Engine and are loaded for each dictation, so nothing stays
+in memory between them. Parakeet is the fastest (about 0.1–0.5 s after Stop);
+Whisper is slower (about 1.5–4 s) but keeps English terms in Latin script.
+A level meter next to the buttons shows the microphone while recording; the
+text is pasted into the focused pane.
 
 ```sh
-brew install whisper-cpp   # for the Whisper button
-./sync.sh voice            # builds ~/.local/bin/herdr-voice, downloads missing models
+./sync.sh voice   # builds ~/.local/bin/herdr-voice, downloads and compiles both models
 ```
 
-The first build takes a few minutes. Every dictation is logged to
+The first build takes a few minutes, and the first model load downloads ~2 GB
+and compiles the models for the Neural Engine (several minutes, once). Models
+live in `~/Library/Application Support/FluidAudio` and
+`~/Library/Application Support/herdr-voice/whisperkit`. Every dictation is logged to
 `~/Library/Caches/herdr-voice/history.jsonl` (engine, length, time, text).
 
 ## Changed something → save it to the repo

@@ -3,7 +3,7 @@
 //   herdr-voice record parakeet|whisper   listen until `stop` (or `cancel`), print the text
 //   herdr-voice stop | cancel             end the running recording
 //   herdr-voice restore-clipboard [ms]    put back what the clipboard held before the paste
-//   herdr-voice whisper-serve             (internal) keep whisper-server warm, quit when idle
+//   herdr-voice warm                      load both models once (compiles them for the Neural Engine)
 //
 // `record` exits 0 with the text on stdout (empty when nothing was said); 2 when
 // cancelled, 3 when another recording runs, 4 without microphone access, 5 on an
@@ -15,6 +15,7 @@ import AVFoundation
 import AppKit
 import FluidAudio
 import Foundation
+import WhisperKit
 
 // MARK: - Places
 
@@ -28,16 +29,9 @@ let levelFile = stateDir.appendingPathComponent("level")
 let levelSlots = 20
 let clipFile = stateDir.appendingPathComponent("clipboard.plist")
 let historyFile = stateDir.appendingPathComponent("history.jsonl")
-let whisperPidFile = stateDir.appendingPathComponent("whisper.pid")
-let whisperLastFile = stateDir.appendingPathComponent("whisper.last")
-let whisperLog = stateDir.appendingPathComponent("whisper-server.log")
-
-let whisperServer = ProcessInfo.processInfo.environment["HERDR_VOICE_WHISPER_SERVER"] ?? "/opt/homebrew/bin/whisper-server"
-let whisperModel = ProcessInfo.processInfo.environment["HERDR_VOICE_WHISPER_MODEL"]
-    ?? homeDir.appendingPathComponent("Library/Application Support/whisper.cpp/models/ggml-large-v3-turbo-q8_0.bin").path
+let whisperDir = homeDir.appendingPathComponent("Library/Application Support/herdr-voice/whisperkit")
+let whisperVariant = "large-v3-v20240930_turbo"
 let whisperLanguage = ProcessInfo.processInfo.environment["HERDR_VOICE_WHISPER_LANGUAGE"] ?? "ru"
-let whisperPort = 18181
-let whisperIdleSeconds: TimeInterval = 300   // unload the model after 5 idle minutes, like Handy
 let maxRecordSeconds: TimeInterval = 570     // Herdr's exec gives up at 10 minutes
 
 try? fm.createDirectory(at: stateDir, withIntermediateDirectories: true)
@@ -51,14 +45,6 @@ func readPid(_ url: URL) -> pid_t? {
     guard let s = try? String(contentsOf: url, encoding: .utf8),
           let pid = pid_t(s.split(separator: " ").first ?? "") else { return nil }
     return kill(pid, 0) == 0 ? pid : nil
-}
-
-func touch(_ url: URL) {
-    if !fm.createFile(atPath: url.path, contents: nil) { return }
-}
-
-func mtime(_ url: URL) -> Date? {
-    (try? fm.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
 }
 
 // MARK: - Microphone
@@ -181,105 +167,31 @@ func parakeet(_ manager: AsrManager, _ samples: [Float]) async throws -> String 
     return try await manager.transcribe(padded, decoderState: &state).text
 }
 
-// MARK: - Whisper (whisper.cpp server, kept warm while used)
+// MARK: - Whisper large-v3-turbo (WhisperKit, Neural Engine)
 
-func whisperUp() async -> Bool {
-    var req = URLRequest(url: URL(string: "http://127.0.0.1:\(whisperPort)/")!)
-    req.timeoutInterval = 0.5
-    return (try? await URLSession.shared.data(for: req)) != nil
+/// Loaded for each dictation, like Parakeet: nothing stays in memory between them.
+/// The first load downloads the model (~1.6 GB) and compiles it for the Neural Engine.
+func loadWhisper() async throws -> WhisperKit {
+    let local = whisperDir.appendingPathComponent("models/argmaxinc/whisperkit-coreml/openai_whisper-\(whisperVariant)")
+    let have = fm.fileExists(atPath: local.appendingPathComponent("AudioEncoder.mlmodelc").path)
+    let config = WhisperKitConfig(
+        model: whisperVariant,
+        downloadBase: whisperDir,
+        modelFolder: have ? local.path : nil,
+        tokenizerFolder: whisperDir.appendingPathComponent("tok"),
+        verbose: false,
+        logLevel: .none,
+        load: true,
+        download: !have)
+    return try await WhisperKit(config)
 }
 
-/// Starts `herdr-voice whisper-serve` in its own session, so it outlives this process.
-func ensureWhisper() {
-    touch(whisperLastFile)
-    if readPid(whisperPidFile) != nil { return }
-    guard let me = Bundle.main.executablePath else { return }
-    var attr: posix_spawnattr_t?
-    posix_spawnattr_init(&attr)
-    posix_spawnattr_setflags(&attr, Int16(POSIX_SPAWN_SETSID))
-    var actions: posix_spawn_file_actions_t?
-    posix_spawn_file_actions_init(&actions)
-    posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0)
-    posix_spawn_file_actions_addopen(&actions, 1, whisperLog.path, O_WRONLY | O_CREAT | O_TRUNC, 0o644)
-    posix_spawn_file_actions_adddup2(&actions, 1, 2)
-    let args = [me, "whisper-serve"]
-    var cargs = args.map { strdup($0) } + [nil]
-    var pid: pid_t = 0
-    posix_spawn(&pid, me, &actions, &attr, &cargs, environ)
-    cargs.forEach { free($0) }
-    posix_spawn_file_actions_destroy(&actions)
-    posix_spawnattr_destroy(&attr)
-}
-
-func whisperServe() -> Never {
-    if readPid(whisperPidFile) != nil { exit(0) }
-    try? "\(getpid())".write(to: whisperPidFile, atomically: true, encoding: .utf8)
-    touch(whisperLastFile)
-    let server = Process()
-    server.executableURL = URL(fileURLWithPath: whisperServer)
-    server.arguments = ["-m", whisperModel, "-l", whisperLanguage, "-nt",
-                        "--host", "127.0.0.1", "--port", "\(whisperPort)"]
-    var env = ProcessInfo.processInfo.environment
-    env["GGML_METAL_TENSOR_DISABLE"] = "1"   // whisper.cpp hangs on M5 / macOS 27 without it
-    server.environment = env
-    do { try server.run() } catch {
-        try? fm.removeItem(at: whisperPidFile)
-        fail("can't start \(whisperServer): \(error.localizedDescription)", 5)
-    }
-    let quit: () -> Never = {
-        if server.isRunning { server.terminate(); server.waitUntilExit() }
-        try? fm.removeItem(at: whisperPidFile)
-        exit(0)
-    }
-    signal(SIGTERM, SIG_IGN)
-    let term = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .global())
-    term.setEventHandler { quit() }
-    term.resume()
-    while true {
-        Thread.sleep(forTimeInterval: 10)
-        if !server.isRunning { quit() }
-        let idle = Date().timeIntervalSince(mtime(whisperLastFile) ?? .distantPast)
-        if idle > whisperIdleSeconds && readPid(recPidFile) == nil { quit() }
-    }
-}
-
-func wav(_ samples: [Float]) -> Data {
-    var data = Data()
-    func put<T: FixedWidthInteger>(_ v: T) { withUnsafeBytes(of: v.littleEndian) { data.append(contentsOf: $0) } }
-    let bytes = UInt32(samples.count * 2)
-    data.append("RIFF".data(using: .ascii)!); put(36 + bytes)
-    data.append("WAVEfmt ".data(using: .ascii)!); put(UInt32(16)); put(UInt16(1)); put(UInt16(1))
-    put(UInt32(16000)); put(UInt32(32000)); put(UInt16(2)); put(UInt16(16))
-    data.append("data".data(using: .ascii)!); put(bytes)
-    for s in samples { put(Int16(max(-1, min(1, s)) * 32767)) }
-    return data
-}
-
-func whisper(_ samples: [Float]) async throws -> String {
-    let deadline = Date().addingTimeInterval(60)
-    while !(await whisperUp()) {
-        if Date() > deadline { throw NSError(domain: "herdr-voice", code: 2, userInfo: [NSLocalizedDescriptionKey: "whisper-server did not start (see \(whisperLog.path))"]) }
-        if readPid(whisperPidFile) == nil { ensureWhisper() }
-        try await Task.sleep(nanoseconds: 200_000_000)
-    }
-    let boundary = "herdr-voice-\(UUID().uuidString)"
-    var body = Data()
-    func field(_ name: String, _ value: String) {
-        body.append("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(name)\"\r\n\r\n\(value)\r\n".data(using: .utf8)!)
-    }
-    body.append("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"voice.wav\"\r\nContent-Type: audio/wav\r\n\r\n".data(using: .utf8)!)
-    body.append(wav(samples))
-    body.append("\r\n".data(using: .utf8)!)
-    field("response_format", "text")
-    field("temperature", "0.0")
-    body.append("--\(boundary)--\r\n".data(using: .utf8)!)
-    var req = URLRequest(url: URL(string: "http://127.0.0.1:\(whisperPort)/inference")!)
-    req.httpMethod = "POST"
-    req.timeoutInterval = 300
-    req.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
-    let (data, _) = try await URLSession.shared.upload(for: req, from: body)
-    touch(whisperLastFile)
-    return String(decoding: data, as: UTF8.self)
+func whisper(_ pipe: WhisperKit, _ samples: [Float]) async throws -> String {
+    let options = DecodingOptions(
+        task: .transcribe, language: whisperLanguage, temperature: 0,
+        usePrefillPrompt: true, skipSpecialTokens: true, withoutTimestamps: true)
+    return try await pipe.transcribe(audioArray: samples, decodeOptions: options)
+        .map(\.text).joined(separator: " ")
 }
 
 // MARK: - Clipboard
@@ -371,7 +283,9 @@ func record(engineName: String) async -> Never {
 
     // Get the engine ready while the person speaks.
     var parakeetLoad: Task<AsrManager, Error>?
-    if engineName == "parakeet" { parakeetLoad = Task { try await loadParakeet() } } else { ensureWhisper() }
+    var whisperLoad: Task<WhisperKit, Error>?
+    if engineName == "parakeet" { parakeetLoad = Task { try await loadParakeet() } }
+    else { whisperLoad = Task { try await loadWhisper() } }
 
     var keep = true
     for await k in outcome { keep = k; break }
@@ -384,7 +298,7 @@ func record(engineName: String) async -> Never {
     if seconds >= 0.3 {
         do {
             if let parakeetLoad { text = try await parakeet(try await parakeetLoad.value, samples) }
-            else { text = try await whisper(samples) }
+            else if let whisperLoad { text = try await whisper(try await whisperLoad.value, samples) }
         } catch {
             try? fm.removeItem(at: recPidFile)
             fail("\(engineName): \(error.localizedDescription)", 5)
@@ -411,9 +325,10 @@ case "record": await record(engineName: argv.count > 2 ? argv[2] : "parakeet")
 case "stop": signalRecording(SIGUSR1)
 case "cancel": signalRecording(SIGUSR2)
 case "restore-clipboard": restoreClipboard(afterMs: argv.count > 2 ? Int(argv[2]) ?? 0 : 0)
-case "whisper-serve": whisperServe()
-case "warm":   // load Parakeet once so its first dictation doesn't compile the model
-    do { _ = try await loadParakeet(); exit(0) } catch { fail("parakeet: \(error.localizedDescription)", 5) }
+case "warm":   // load both once, so no dictation pays for the download and the compile
+    do { _ = try await loadParakeet() } catch { fail("parakeet: \(error.localizedDescription)", 5) }
+    do { _ = try await loadWhisper() } catch { fail("whisper: \(error.localizedDescription)", 5) }
+    exit(0)
 default:
     fail("usage: herdr-voice record parakeet|whisper | stop | cancel | restore-clipboard [ms] | warm", 64)
 }

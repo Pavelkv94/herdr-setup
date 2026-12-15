@@ -88,21 +88,15 @@ diff_() {
 }
 
 voice_() {
-  # The Voice buttons' helper: Swift + FluidAudio (Parakeet V3), whisper.cpp from Homebrew.
-  # The first build takes several minutes; later ones only rebuild what changed.
-  command -v whisper-server >/dev/null || echo "note: brew install whisper-cpp for the Whisper button" >&2
+  # The Voice buttons' helper: Swift + FluidAudio (Parakeet V3) + WhisperKit (Whisper
+  # large-v3-turbo), both on the Neural Engine. The first build takes a few minutes;
+  # later ones only rebuild what changed.
   (cd "$REPO/voice" && swift build -c release --build-system native)
   mkdir -p "$HOME/.local/bin"
   install -m 755 "$REPO/voice/.build/release/herdr-voice" "$HOME/.local/bin/herdr-voice"
-  echo "installed $HOME/.local/bin/herdr-voice; loading Parakeet V3 once (downloads ~470 MB the first time)…"
+  echo "installed $HOME/.local/bin/herdr-voice; loading both models once…"
+  echo "(the first time this downloads ~2 GB and compiles them for the Neural Engine: several minutes)"
   "$HOME/.local/bin/herdr-voice" warm
-  local model="$HOME/Library/Application Support/whisper.cpp/models/ggml-large-v3-turbo-q8_0.bin"
-  if [ ! -f "$model" ]; then
-    echo "downloading the Whisper model (874 MB) to $model"
-    mkdir -p "$(dirname "$model")"
-    curl -fL --progress-bar -o "$model.part" \
-      https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q8_0.bin && mv "$model.part" "$model"
-  fi
 }
 
 case "${1:-}" in

@@ -24,7 +24,7 @@ const ENGINES = [
   { id: "parakeet", label: "Parakeet",
     tip: "Parakeet V3 on the Neural Engine: fast, nothing kept in memory between dictations.\nEnglish words may come out in Cyrillic." },
   { id: "whisper", label: "Whisper",
-    tip: "Whisper large-v3-turbo (whisper.cpp): English terms stay in Latin.\nKeeps ~1 GB loaded for 5 minutes after use." },
+    tip: "Whisper large-v3-turbo (WhisperKit) on the Neural Engine: English terms stay in Latin.\nSlower than Parakeet; nothing kept in memory between dictations." },
 ];
 // Spotify around dictation: paused when a Voice button starts recording, played again
 // when it stops, only if it was Spotify playing that we paused. Never launches Spotify.
