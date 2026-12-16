@@ -18,16 +18,13 @@ Active layout: `layouts/main-limits.json`. Own mods (not shipped by Herdr):
 - `ai-limits` — bottom bar with Claude / Codex CT+My / Antigravity / ElevenLabs limits,
   wraps to more rows on narrow windows; subscription renewal in tooltips.
 - `sys-stats` — one line in the sidebar above Spotify: CPU %, RAM used (colored by
-  memory pressure), CPU die temperature, network ↓↑; details in tooltips. A light
+  memory pressure), CPU die temperature, SSD read/write speed (free space in the
+  tooltip). Hovering CPU or RAM lists the top apps (processes grouped by .app,
+  scanned once a second only while hovered; only this user's processes). A light
   replacement for the Stats menu bar app. Data from `~/.local/bin/herdr-sysstat`
-  (`mods/sys-stats/sysstat.c`, built by the mod with clang if missing): one JSON
-  snapshot per run. Polls every 5 s with the window in front, 15 s behind, never
+  (`mods/sys-stats/sysstat.c`, rebuilt by the mod with clang when missing or older
+  than the source). Polls every 5 s with the window in front, 15 s behind, never
   while hidden, and redraws only when the text changes.
-- `files-md` — the Files panel: a file explorer (Material icons, git marks, ignored faded,
-  right-click menu, drag & drop, multi-select, ⌘Z/⌘⌫/⌘C/⌘V on the tree) with previews in the
-  panel (Markdown Preview/Edit, code, videos over the screen). Tree, menu, dialogs and file ops
-  adapted from herdr-powertools' file-explorer (Apache-2.0; icons MIT); keys are handled in the
-  tree itself, not keys.json, so ⌘Z stays the editor's in Markdown Edit.
 - `tasks`, `messages`, `tab-list`, `tabs-plus`, `spaces-plus`,
   `new-menu-plus`, `spotify`.
 
