@@ -68,6 +68,8 @@ export default class Spotify extends View {
     this.lastPoll = 0;
     this.volBarWidth = 0;
     this.volHold = 0; // until then a poll keeps the volume set here (Spotify lags a bit)
+    this.stateHold = null; // { state, until }: after a play/pause click, reads that still say the
+                           // old state (Spotify takes a moment) don't flip the card back
     this.volSending = false;
     this.volWanted = null;
     this.unmuteTo = 50;
@@ -134,6 +136,12 @@ export default class Spotify extends View {
       }
       if (seq !== this.seq) return; // a newer read was started: this answer is stale
       if (Date.now() < this.volHold && this.s?.volume != null && next.volume != null) next.volume = this.s.volume;
+      const hold = this.stateHold;
+      if (hold && Date.now() < hold.until && this.s?.position != null && next.id === this.s.id
+          && (next.state === "playing" || next.state === "paused") && next.state !== hold.state) {
+        // Still the old state: keep what the click showed, where the click left it.
+        next.state = hold.state; next.position = this.s.position; next.at = this.s.at;
+      }
       this.s = next;
       this.lastPoll = Date.now();
       this.busy = false;
@@ -173,6 +181,11 @@ export default class Spotify extends View {
       s.position += playing ? Date.now() - s.at : 0;
       s.at = Date.now();
       s.state = playing ? "paused" : "playing";
+      // For a moment, reads that still say the old state are taken for lag; then one more read
+      // settles it (if the click didn't take, the card shows what Spotify really does).
+      this.stateHold = { state: s.state, until: Date.now() + 1500 };
+      this.seq++; // a read already under way answers for before the click: drop it
+      cx.timer.after(1600, (cx) => this.refresh(cx, true));
       cx.notify();
     }
     this.tell("playpause", cx);
