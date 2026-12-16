@@ -7,15 +7,21 @@
 // image, downloaded from Spotify's CDN with curl into mods/spotify/.covers/
 // (a hidden folder, so saving it doesn't reload the mod).
 //
-// Polls every 3 s while playing and the window is visible, every 15 s otherwise.
+// Changes show at once: a small helper (spotify-wait.swift, built into ~/.local/bin) waits for
+// Spotify's own "playback changed" broadcast, and the card reads the state when it comes. Then it
+// polls only to stay in step: every 10 s while playing (3 s without the helper), 15 s otherwise,
+// and only while the window is visible. Each read is numbered: an older one that answers late
+// never overwrites a newer one (a pause clicked during a poll stays a pause).
 // The progress bar moves natively between polls (a linear width transition).
 
 import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { exec, theme, window, checking, appHome, settings, shared } from "herdr";
+import { exec, theme, window, checking, appHome, settings, shared, home } from "herdr";
 
-const POLL_MS = 3000;
+const POLL_MS = 3000; // while playing, without the helper
+const SYNC_MS = 10000; // while playing, with it
 const IDLE_MS = 15000;
+const WAIT_BIN = `${home()}/.local/bin/herdr-spotify-wait`;
 const COVERS = "mods/spotify/.covers";
 const GREEN = "#1DB954";
 // Neon layout only (main-neon): an equalizer beside the track while it plays.
@@ -65,43 +71,73 @@ export default class Spotify extends View {
     this.volSending = false;
     this.volWanted = null;
     this.unmuteTo = 50;
+    this.seq = 0; // numbers the reads: only the latest one may land
+    this.listening = false; // the helper is waiting for Spotify's broadcast
     if (checking()) return;
     this.refresh(cx);
+    cx.spawn((cx) => this.listen(cx));
     cx.timer.every(1000, (cx) => {
       if (window() && !window().visible) return;
-      const playing = this.s?.state === "playing";
-      if (Date.now() - this.lastPoll >= (playing ? POLL_MS : IDLE_MS)) this.refresh(cx);
+      if (Date.now() - this.lastPoll >= this.pollMs()) this.refresh(cx);
     });
   }
 
-  refresh(cx) {
-    if (this.busy) return;
+  pollMs() {
+    return this.s?.state === "playing" ? (this.listening ? SYNC_MS : POLL_MS) : IDLE_MS;
+  }
+
+  // Builds the helper when missing or older than its source; false if it can't be built.
+  async ensureWait() {
+    const src = `${appHome()}/mods/spotify/spotify-wait.swift`;
+    if (await exec("test", [WAIT_BIN, "-nt", src]).then((r) => r.code === 0, () => false)) return true;
+    await exec("mkdir", ["-p", `${home()}/.local/bin`]).catch(() => {});
+    const r = await exec("xcrun", ["swiftc", "-O", src, "-o", WAIT_BIN], { timeout: 180_000 }).catch(() => null);
+    return r?.code === 0;
+  }
+
+  // Each broadcast from Spotify: read the state at once. Without the helper, polling goes on.
+  async listen(cx) {
+    if (!(await this.ensureWait())) return;
+    this.listening = true;
+    for (;;) {
+      const r = await exec(WAIT_BIN, ["50"], { timeout: 60_000 }).catch(() => null);
+      if (!r) { this.listening = false; return; }
+      if (r.code === 0) this.refresh(cx, true);
+    }
+  }
+
+  // Reads Spotify's state. `force`: even while another read runs (after a click, a broadcast):
+  // the newer read wins, the older one's answer is dropped.
+  refresh(cx, force = false) {
+    if (this.busy && !force) return;
+    const seq = ++this.seq;
     this.busy = true;
     cx.spawn(async (cx) => {
+      let next;
       try {
         // AppleScript can't even compile the state script without Spotify's
         // dictionary, so ask the process list first.
         if ((await exec("pgrep", ["-x", "Spotify"], { timeout: 5000 })).code !== 0) {
-          this.s = { state: "closed" };
-          return;
-        }
-        const r = await exec("osascript", ["-e", STATE_SCRIPT], { timeout: 5000 });
-        if (r.code !== 0) {
-          const denied = /-1743|not authori[sz]ed/i.test(r.stderr);
-          this.s = { state: denied ? "denied" : "error", error: r.stderr.trim() };
+          next = { state: "closed" };
         } else {
-          const prev = this.s;
-          this.s = parse(r.stdout.trim());
-          if (Date.now() < this.volHold && prev?.volume != null) this.s.volume = prev.volume;
-          if (this.s.art && this.s.art !== this.coverUrl) await this.fetchCover(this.s.art);
+          const r = await exec("osascript", ["-e", STATE_SCRIPT], { timeout: 5000 });
+          if (r.code !== 0) {
+            const denied = /-1743|not authori[sz]ed/i.test(r.stderr);
+            next = { state: denied ? "denied" : "error", error: r.stderr.trim() };
+          } else {
+            next = parse(r.stdout.trim());
+            if (next.art && next.art !== this.coverUrl && seq === this.seq) await this.fetchCover(next.art);
+          }
         }
       } catch (e) {
-        this.s = { state: "error", error: String(e?.message ?? e) };
-      } finally {
-        this.lastPoll = Date.now();
-        this.busy = false;
-        cx.notify();
+        next = { state: "error", error: String(e?.message ?? e) };
       }
+      if (seq !== this.seq) return; // a newer read was started: this answer is stale
+      if (Date.now() < this.volHold && this.s?.volume != null && next.volume != null) next.volume = this.s.volume;
+      this.s = next;
+      this.lastPoll = Date.now();
+      this.busy = false;
+      cx.notify();
     });
   }
 
@@ -125,8 +161,7 @@ export default class Spotify extends View {
   tell(line, cx) {
     cx.spawn(async (cx) => {
       try { await exec("osascript", ["-e", `tell application "Spotify" to ${line}`], { timeout: 5000 }); } catch (_) {}
-      this.busy = false;
-      this.refresh(cx);
+      this.refresh(cx, true);
     });
   }
 
@@ -246,7 +281,8 @@ export default class Spotify extends View {
     const playing = s.state === "playing";
     const elapsed = Math.min(s.duration, s.position + (playing ? Date.now() - s.at : 0));
     // Aim where the track will be at the next poll and slide there linearly.
-    const target = playing ? clamp((elapsed + POLL_MS) / s.duration) : clamp(elapsed / s.duration);
+    const step = this.pollMs();
+    const target = playing ? clamp((elapsed + step) / s.duration) : clamp(elapsed / s.duration);
     const compact = this.width > 0 && this.width < 160;
 
     if (compact)
@@ -278,7 +314,7 @@ export default class Spotify extends View {
         .child(div().w_full().h(3).rounded_full().bg(t.border)
           .child(div().id(`fill-${s.id}`).h_full().rounded_full().bg(playing ? GREEN : t.muted)
             .w(Math.round(target * this.barWidth))
-            .when(playing, (el) => el.transition("width", { duration: POLL_MS, easing: "linear" })))))
+            .when(playing, (el) => el.transition("width", { duration: step, easing: "linear" })))))
       .when(this.s?.volume != null, (el) => el.child(this.volumeEl(t))));
   }
 }

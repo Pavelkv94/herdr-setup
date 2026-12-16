@@ -28,6 +28,10 @@ Active layout: `layouts/main-limits.json`. Own mods (not shipped by Herdr):
   front, 15 s behind, never while hidden, and redraws only when the text changes.
 - `tasks`, `messages`, `tab-list`, `tabs-plus`, `spaces-plus`,
   `new-menu-plus`, `spotify`.
+- `spotify` — now-playing card driven by AppleScript. Changes show at once:
+  `~/.local/bin/herdr-spotify-wait` (`mods/spotify/spotify-wait.swift`, built by the mod
+  with `xcrun swiftc` when missing or older than the source) waits for Spotify's
+  `com.spotify.client.PlaybackStateChanged` broadcast; polling is only a fallback/resync.
 
 Neon look (an experiment kept apart): `layouts/main-neon.json` is a copy of
 `main-limits` with window blur, a translucent blue-violet gradient, its own theme
@@ -42,7 +46,7 @@ flash on done; no glint on rows: that stays in the pane header), `ai-limits` (ba
 before. Back: `herdr-app do layout.switch --name main-limits`. Animations are
 native (`loop`/`spring`/`transition`) and run only while something is going on.
 
-Needs on the machine: `python3`, `clang` (Command Line Tools), `claude`, `codex`, `agy`, `hc`. Keychain items
+Needs on the machine: `python3`, `clang` and `swiftc` (Command Line Tools), `claude`, `codex`, `agy`, `hc`. Keychain items
 the mods read (by name): `elevenlabs-api-key`,
 `Claude Code-credentials`; Codex reads `~/.codex/auth.json` and `~/.codex-2/auth.json`.
 Claude account: one, `~/.claude` (`env -u CLAUDE_CONFIG_DIR claude`).
