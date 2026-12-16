@@ -14,7 +14,12 @@
 
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex, Popup } from "gpui-base";
-import { exec, home, appHome, theme, window, checking, props } from "herdr";
+import { exec, home, appHome, theme, window, checking, props, shared } from "herdr";
+
+// Neon layout only (main-neon): a CPU sparkline of the last minute (12 polls) before "CPU", its
+// bars springing to each new reading as the line moves left. Redrawn once a poll, as the text is.
+const neon = () => shared("layout") === "main-neon";
+const SPARK = 12, SPARK_H = 12;
 
 const BIN = `${home()}/.local/bin/herdr-sysstat`;
 const POLL_MS = 5_000;
@@ -86,6 +91,7 @@ export default class SysStats extends View {
       }
       this.snap = d;
       this.prevAt = Date.now();
+      if (s.cpu != null) this.hist = [...(this.hist ?? []), s.cpu].slice(-SPARK);
       this.s = s;
       this.error = null;
     } catch (e) {
@@ -94,7 +100,7 @@ export default class SysStats extends View {
       this.busy = false;
     }
     // Every redraw repaints the whole window: skip it when nothing visible changed.
-    const key = this.error ?? this.line().join("|");
+    const key = (this.error ?? this.line().join("|")) + (neon() ? `|${(this.hist ?? []).map(Math.round).join(",")}` : "");
     if (key !== this.shown || this.hover) { this.shown = key; cx.notify(); }
   }
 
@@ -204,7 +210,17 @@ export default class SysStats extends View {
     const diskColor = s.diskPct == null ? null : s.diskPct >= 95 ? crit : s.diskPct >= 85 ? warn : null;
     const diskTip = `SSD: ${fmtGB(s.diskUsed)} used of ${fmtGB(s.diskTotal)}\n${fmtGB(s.diskFree)} free`;
 
+    const hist = this.hist ?? [];
+    const spark = h_flex().id("spark").flex_none().h(SPARK_H).gap(1).items_end().children(
+      Array.from({ length: SPARK }, (_, i) => {
+        const v = hist[hist.length - SPARK + i];
+        const c = v == null ? t.border : v >= 85 ? crit : v >= 60 ? warn : t.accent;
+        return div().id(`spark-${i}`).w(2).rounded(1).bg(c)
+          .h(v == null ? 1 : Math.max(1, Math.round((Math.min(100, v) / 100) * SPARK_H)))
+          .spring("height", { response: 500, damping: 0.8 });
+      }));
     return root.children([
+      ...(bar && neon() ? [spark] : []),
       this.hoverItem("cpu", "CPU", cpu, cpuColor, cpuSummary),
       this.hoverItem("mem", "RAM", mem, memColor, memSummary),
       this.item("temp", "", temp, tempColor).tooltip(tempTip),

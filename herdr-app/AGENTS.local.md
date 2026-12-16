@@ -29,6 +29,19 @@ Active layout: `layouts/main-limits.json`. Own mods (not shipped by Herdr):
 - `tasks`, `messages`, `tab-list`, `tabs-plus`, `spaces-plus`,
   `new-menu-plus`, `spotify`.
 
+Neon look (an experiment kept apart): `layouts/main-neon.json` is a copy of
+`main-limits` with window blur, a translucent blue-violet gradient, its own theme
+`themes/main-neon.json`, veiled inactive panes, and three mods used only there:
+`pane-neon` (pane header clone: cyan wash on the focused pane, scanner glint while
+working, pulsing "Needs you"), `toast-neon` (notifications slide in, level stripe,
+one glint) and `neon-hud` (a right-edge drawer: clock and agent counts). Own mods
+add effects only while `shared("layout") === "main-neon"`: `agents-pr` (glint on
+working rows, pulse, flash on done), `ai-limits` (bars spring, pulse at ≥90%),
+`sys-stats` (CPU sparkline), `spotify` (equalizer while playing), `files-md`
+(rows cascade in, changed file flashes). Under `main-limits` all of them look as
+before. Back: `herdr-app do layout.switch --name main-limits`. Animations are
+native (`loop`/`spring`/`transition`) and run only while something is going on.
+
 Needs on the machine: `python3`, `clang` (Command Line Tools), `claude`, `codex`, `agy`, `hc`. Keychain items
 the mods read (by name): `elevenlabs-api-key`,
 `Claude Code-credentials`; Codex reads `~/.codex/auth.json` and `~/.codex-2/auth.json`.

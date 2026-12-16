@@ -12,12 +12,19 @@
 
 import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { exec, theme, window, checking, appHome, settings } from "herdr";
+import { exec, theme, window, checking, appHome, settings, shared } from "herdr";
 
 const POLL_MS = 3000;
 const IDLE_MS = 15000;
 const COVERS = "mods/spotify/.covers";
 const GREEN = "#1DB954";
+// Neon layout only (main-neon): an equalizer beside the track while it plays.
+const neon = () => shared("layout") === "main-neon";
+// Four bars, each rising and falling on its own period, natively: nothing runs while paused.
+const EQ = [[3, 12, 520], [5, 9, 380], [2, 11, 660], [4, 10, 450]];
+const equalizer = () => h_flex().flex_none().h(12).gap(2).items_end()
+  .children(EQ.map(([from, to, period]) => div().w(2).h(from).rounded(1).bg(GREEN)
+    .loop("height", { from, to, period })));
 
 const STATE_SCRIPT = `
 if application "Spotify" is not running then return "closed"
@@ -255,7 +262,9 @@ export default class Spotify extends View {
       .child(h_flex().gap(9).items_center()
         .child(div().id("cover").cursor_pointer().on_click(() => exec("open", ["-a", "Spotify"])).child(cover))
         .child(v_flex().flex_1().min_w(0).gap(1)
-          .child(div().text_size(12.5).font_medium().text_color(t.foreground).truncate().child(s.name || "—"))
+          .child(h_flex().gap(6).items_center()
+            .child(div().flex_1().min_w(0).text_size(12.5).font_medium().text_color(t.foreground).truncate().child(s.name || "—"))
+            .when(playing && neon(), (el) => el.child(equalizer())))
           .child(div().text_size(11.5).text_color(t.muted).truncate().child(s.artist || "")))
         .child(h_flex().flex_none().gap(0).items_center()
           .child(this.button("prev", "prev", 11, (cx) => this.tell("previous track", cx), t))

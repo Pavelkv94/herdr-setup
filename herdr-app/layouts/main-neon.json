@@ -120,7 +120,7 @@
                 "pane": {
                   "header": {
                     "content": {
-                      "mod": "pane"
+                      "mod": "pane-neon"
                     },
                     "reveal": "always",
                     "height": 30,
@@ -157,6 +157,15 @@
                   },
                   "edge": "bottom",
                   "align": "start"
+                },
+                {
+                  "id": "neon-hud",
+                  "content": {
+                    "mod": "neon-hud"
+                  },
+                  "edge": "right",
+                  "align": "center",
+                  "peek": 52
                 }
               ]
             },
@@ -273,5 +282,6 @@
   ],
   "link_handlers": [
     "files-md"
-  ]
+  ],
+  "toast": "toast-neon"
 }

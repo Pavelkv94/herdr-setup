@@ -18,7 +18,7 @@
 // itself modified from Herdr's `files`. The icons are Material Icon Theme's (MIT, icons/LICENSE).
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, Editor, EditorState, TextView } from "gpui-base";
-import { spaces, panes, focused, exec, readTextFile, writeTextFile, watchFolder, pickFiles, theme, settings, window, appHome, notify, props, openOverlay, nextCommand, checking, run } from "herdr";
+import { spaces, panes, focused, exec, readTextFile, writeTextFile, watchFolder, pickFiles, theme, settings, window, appHome, notify, props, openOverlay, nextCommand, checking, run, shared } from "herdr";
 import Menu, { any } from "./menu.js";
 import Naming from "./naming.js";
 import Confirm, { askToDelete } from "./confirm.js";
@@ -40,6 +40,9 @@ const HEAD = 43;
 // How long the last change can be taken back.
 const UNDO_FOR = 5 * 60000;
 const NONE = new Set();
+// Neon layout only (main-neon): a folder's rows fade and slide in one after another as it opens,
+// and what was just made, moved, duplicated or put back flashes once.
+const neon = () => shared("layout") === "main-neon";
 
 // Obsidian-flavoured bits that plain Markdown doesn't draw: front matter,
 // [[wiki links]], > [!callouts] and #tags. Code fences are left alone.
@@ -413,13 +416,28 @@ export default class Files extends View {
         const context = this.context;
         this.pending.add(path);
         cx.spawn(async cx => {
-          try { await this.loadFolder(path, context); }
+          try { await this.loadFolder(path, context); if (neon()) this.cascade(path, cx); }
           catch (e) { if (this.current(context)) this.error = String(e); }
           finally { if (this.context === context) this.pending.delete(path); cx.notify(); }
         });
       }
     }
     cx.notify();
+  }
+
+  // Neon: the rows of `dir` are drawn clear and a little to the left, then move to their place.
+  cascade(dir, cx) {
+    const mark = this.appear = { dir, on: false };
+    cx.timer.after(16, cx => { if (this.appear === mark) { mark.on = true; cx.notify(); } });
+    cx.timer.after(1200, cx => { if (this.appear === mark) { this.appear = null; cx.notify(); } });
+  }
+
+  // Neon: `path` flashes once (drawn lit, then faded out).
+  flashOn(path, cx) {
+    if (!neon() || !path) return;
+    const mark = this.flash = { path, on: true };
+    cx.timer.after(60, cx => { if (this.flash === mark) { mark.on = false; cx.notify(); } });
+    cx.timer.after(1800, cx => { if (this.flash === mark) { this.flash = null; cx.notify(); } });
   }
 
   // ---------- Opening ----------
@@ -561,6 +579,9 @@ export default class Files extends View {
         if (made) { this.cursor = this.scrollTo = made; this.selection = new Set(); this.handle.focus(); }
         if (first.op === "make" && !first.dir && MD.test(first.to)) { this.mode = "edit"; this.show(first.to, cx); }
       }
+      const lit = first.op === "move" || first.op === "restore" || first.op === "make" ? first.to
+        : first.op === "copy" && done[0].result.name ? ops.join(ops.parent(first.from), done[0].result.name) : null;
+      if (first.root === this.root && (first.on ?? null) === (this.on ?? null)) this.flashOn(lit, cx);
       this.report(done.map(d => d.step), turn === this.turn && Boolean(this.last));
     }
     this.refresh(cx, true);
@@ -904,10 +925,13 @@ export default class Files extends View {
     if (out.length >= TOTAL || depth > 40) return out;
     const d = this.drag, aim = this.over?.dir ?? null, sel = this.selection, git = this.git;
     const dragged = d?.moving && !d.out ? new Set(d.items.map(i => i.path)) : NONE;
+    const fx = neon(), appear = fx && this.appear?.dir === prefix ? this.appear : null;
+    let index = 0;
     for (const entry of this.entries.get(prefix) ?? []) {
       if (out.length >= TOTAL) break;
       const path = prefix ? `${prefix}/${entry.name}` : entry.name, open = this.folders.has(path);
-      const absolute = ops.under(this.root, path);
+      const absolute = ops.under(this.root, path), nth = index++;
+      const lit = fx && this.flash && this.flash.path === path ? this.flash : null;
       const mark = entry.dir ? git.changed[absolute] ?? git.marks[absolute] : git.marks[absolute];
       const ignored = s.ignored || git.ignored.has(absolute);
       const icon = entry.dir ? folderIcon(entry.name, s.parent, open, s.dark) : fileIcon(entry.name, s.parent, s.dark);
@@ -923,6 +947,11 @@ export default class Files extends View {
         .when(!target && !picked && path === s.highlight, el => el.bg(t.selected))
         .when(!target && !picked && path !== s.highlight, el => el.hover(st => st.bg(t.hover)))
         .when(dragged.has(path), el => el.opacity(0.5))
+        .when(Boolean(appear), el => el.relative().opacity(appear.on ? 1 : 0).left(appear.on ? 0 : -8)
+          .transition("opacity", { duration: 240, delay: Math.min(nth, 20) * 22, easing: "ease-out" })
+          .transition("left", { duration: 260, delay: Math.min(nth, 20) * 22, easing: "ease-out" }))
+        .when(Boolean(lit), el => el.relative().child(div().id(`flash-${path}`).absolute().top(0).left(0).size_full().rounded(7)
+          .bg(`${t.accent}40`).opacity(lit.on ? 1 : 0).transition("opacity", { duration: 1500, easing: "ease-out" })))
         .when(video, el => el.tooltip(VIDEO_TIP))
         // Herdr's file drag: a terminal takes it as a path (all those selected, from one of them).
         .drag_paths(picked && s.dragAll ? s.dragAll : [absolute], { on: this.on ?? null })

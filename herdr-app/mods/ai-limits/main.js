@@ -14,7 +14,14 @@
 
 import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { exec, readTextFile, home, theme, notify, focused, appHome, layout, run } from "herdr";
+import { exec, readTextFile, home, theme, notify, focused, appHome, layout, run, shared } from "herdr";
+
+// Neon layout only (main-neon): bars spring to a new value instead of jumping, and a bar at 90%
+// or more pulses. Natively: nothing runs while values stay put below 90%.
+const neon = () => shared("layout") === "main-neon";
+const fill = (id, width, color, pct) => div().id(id).h(4).rounded(2).bg(color).w(width)
+  .when(neon(), (el) => el.spring("width", { response: 600, damping: 0.7 })
+    .when(pct != null && pct >= 90, (el) => el.loop("opacity", { from: 0.4, to: 1, period: 1100 })));
 
 // Dictation: our own helper (herdr-app/../voice, built by `./sync.sh voice`), one
 // button per engine so the two can be compared side by side.
@@ -396,7 +403,7 @@ export default class AiLimits extends View {
     const col = this.color(t, pct);
     return row.tooltip(`${name}${c.model ? ` · ${c.model}` : ""} · ${String(c.used).replace(/\B(?=(\d{3})+(?!\d))/g, ",")} of ${String(c.window).replace(/\B(?=(\d{3})+(?!\d))/g, ",")} tokens`)
       .child(div().w(28).h(4).rounded(2).bg(t.border)
-        .child(div().h(4).rounded(2).bg(col).w(Math.max(2, (28 * pct) / 100))))
+        .child(fill("ctx-fill", Math.max(2, (28 * pct) / 100), col, pct)))
       .child(div().text_color(col).child(`${Math.round(pct)}%`))
       .when(!compact, (el) => el.child(div().text_color(t.dim).child(`${fmtTokens(c.used)}/${fmtTokens(c.window)}`)));
   }
@@ -486,7 +493,7 @@ export default class AiLimits extends View {
     return h_flex().id(`${pid}-${w.name}`).gap(3).items_center().tooltip(tip)
       .child(div().text_color(t.dim).child(w.name))
       .when(!compact, (el) => el.child(div().w(24).h(4).rounded(2).bg(t.border)
-        .child(div().h(4).rounded(2).bg(c).w(pct == null ? 0 : Math.max(2, (24 * pct) / 100)))))
+        .child(fill(`${pid}-${w.name}-fill`, pct == null ? 0 : Math.max(2, (24 * pct) / 100), c, pct))))
       .child(div().text_color(c).child(pct == null ? "—" : `${Math.round(pct)}%`))
       .when(Boolean(w.resetsAt) && !w.quietReset, (el) => el.child(div().text_color(t.dim).child(fmtLeft(w.resetsAt))));
   }

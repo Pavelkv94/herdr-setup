@@ -1,8 +1,16 @@
 // Agents in grouped or priority views; parents take their most urgent sub-agent's place.
 
-import { View, div, image, svg } from "gpui-kit";
+import { View, div, image, svg, PathBuilder, Background } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
 import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout, exec, appHome } from "herdr";
+
+// Neon layout only (main-neon): a working agent's row has a glint sweeping its bottom edge, "Needs
+// you" pulses, and a row flashes once when its agent finishes. All native, and only while it lasts.
+const neon = () => shared("layout") === "main-neon";
+const GLINT = 70;
+const RECT = () => PathBuilder.fill().move_to("0%", "0%").line_to("100%", "0%").line_to("100%", "100%").line_to("0%", "100%").close().build();
+const gradient = (from, to, angle = 90) =>
+  globalThis.window.paint_path(RECT(), Background.linear_gradient(angle, from, to)).absolute().top(0).left(0).size_full();
 
 // agents-pr: Herdr's Agents list plus the pull request of each agent's branch (via `gh`).
 const SESS_PR_MS = 30_000;
@@ -497,8 +505,9 @@ export default class Agents extends View {
     const color = t[a.status] ?? t.dim;
     if (a.status === "working") return svg("mods/workspace-chrome/spinner.svg").size(12).mx(1).flex_none().text_color(t.working).spin(900);
     if (a.status !== "blocked") { const bg = this.bgStatus(t, a, compact); if (bg) return bg; }
-    if (a.status === "blocked" && compact) return div().size(14).flex_none().rounded(4).bg(t.blocked + "26").text_size(10.5).font_bold().text_color(t.blocked).flex().items_center().justify_center().child("!");
-    if (a.status === "blocked") return div().flex_none().px(6).h(18).rounded(5).bg(t.blocked + "26").text_size(10.5).font_semibold().text_color(t.blocked).flex().items_center().child("Needs you");
+    const pulse = (el) => el.when(neon(), (el) => el.id(`need-${a.address ?? "group"}`).loop("opacity", { from: 0.45, to: 1, period: 900 }));
+    if (a.status === "blocked" && compact) return pulse(div().size(14).flex_none().rounded(4).bg(t.blocked + "26").text_size(10.5).font_bold().text_color(t.blocked).flex().items_center().justify_center().child("!"));
+    if (a.status === "blocked") return pulse(div().flex_none().px(6).h(18).rounded(5).bg(t.blocked + "26").text_size(10.5).font_semibold().text_color(t.blocked).flex().items_center().child("Needs you"));
     // Idle: a ring; done: a dot.
     if (a.status === "idle") return div().size(7).mx(3).flex_none().rounded(4).border(1.5).border_color(t.idle ?? t.dim);
     return div().size(7).mx(3).flex_none().rounded(4).bg(a.status === "done" ? color : t.dim + "00");
@@ -659,7 +668,16 @@ export default class Agents extends View {
     const collapsed = narrow();
     const sort = sortOf();
     let list = agents();
+    const before = this.listed;
     this.listed = new Map(list.map((a) => [a.address, a.status]));
+    // Neon: an agent that has just finished flashes its row once (drawn at full, then faded out).
+    if (neon() && before) for (const a of list) {
+      const was = before.get(a.address);
+      if (a.status !== "done" || !was || was === "done") continue;
+      (this.flash ??= new Map()).set(a.address, true);
+      cx.timer.after(60, (cx) => { this.flash?.set(a.address, false); cx.notify(); });
+      cx.timer.after(1700, (cx) => { this.flash?.delete(a.address); cx.notify(); });
+    }
     const all = terminals();
     this.migratePins(all);
     const shown = focused()?.agent;
@@ -797,6 +815,12 @@ export default class Agents extends View {
       const name = full ? a.space_name || label(a) : more ?? (/^\d+$/.test(label(a)) ? a.program?.name || label(a) : label(a));
       return h_flex()
         .id(`ag-${a.address}`)
+        .when(neon(), (el) => el.relative().overflow_hidden()
+          .when(a.status === "working", (el) => el.child(div().id(`ag-glint-${a.address}`).absolute().bottom(0).h(1).w(GLINT).left(-GLINT)
+            .loop("left", { from: -GLINT, to: 280, period: 3000 })
+            .child(gradient(`${t.working}00`, t.working, 90))))
+          .when(Boolean(this.flash?.has(a.address)), (el) => el.child(div().id(`ag-flash-${a.address}`).absolute().top(0).left(0).size_full().rounded(8)
+            .bg(`${t.done}40`).opacity(this.flash.get(a.address) ? 1 : 0).transition("opacity", { duration: 1400, easing: "ease-out" }))))
         .px(8)
         .when(depth > 0, (el) => el.pl(8 + depth * 16))
         .h(30)
