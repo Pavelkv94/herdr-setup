@@ -8,9 +8,11 @@
 // sleep.py does the work; mods/agent-resume and mods/tasks find the sessions.
 // Lives as an empty floating block of main-limits: { "mod": "agent-sleep" }.
 // Sleeping chats are published as shared("agent-sleep.list") for the Agents list.
+// shared("agent-sleep.request") = { terminal, at }: put that chat to sleep now (the Agents
+// list's right-click menu, mods/tab-list, leaves it; taken once, if under 10 s old).
 
 import { View, div } from "gpui-kit";
-import { exec, agents, focused, panes, spaces, run, notify, checking, appHome, setShared, nextCommand } from "herdr";
+import { exec, agents, focused, panes, spaces, run, notify, checking, appHome, shared, setShared, nextCommand } from "herdr";
 
 const SLEEP_AFTER_MIN = 20;
 const TICK_MS = 60_000;
@@ -146,12 +148,17 @@ export default class AgentSleep extends View {
 
   sleepThis(cx) {
     const f = focused();
-    const a = agents().find((x) => x.address === f?.terminal) ?? agents().find((x) => x.tab === f?.tab);
-    if (!a || !APPS.has(a.app ?? a.program?.key)) {
+    this.sleepAgent(agents().find((x) => x.address === f?.terminal) ?? agents().find((x) => x.tab === f?.tab), cx);
+  }
+
+  // By hand: this agent, now (sleep.py still refuses one that is busy or has unsent text).
+  sleepAgent(a, cx) {
+    if (!a || !APPS.has(a.app ?? a.program?.key) || a.address.includes("/")) {
       notify({ title: "Здесь нет агента Claude Code или Codex", level: "info", timeout: 3000 });
       return;
     }
-    this.noWake = a.tab;
+    // A tab shown now would wake at once: it stays asleep until you've left it once.
+    if (a.tab === focused()?.tab) this.noWake = a.tab;
     cx.spawn(async (cx) => {
       const r = await this.sleepOne(a, cx);
       if (r) notify({ title: `Уснул: ${r.title}`, body: `Освобождено ~${r.mb} MB`, level: "success", timeout: 3000 });
@@ -186,6 +193,14 @@ export default class AgentSleep extends View {
   }
 
   render(cx) {
+    // A request from the Agents list's menu: taken once, by this copy, out of the draw.
+    const req = shared("agent-sleep.request");
+    if (req && !checking()) cx.spawn(async (cx) => {
+      await cx.sleep(0);
+      if (shared("agent-sleep.request")?.at !== req.at) return;
+      setShared("agent-sleep.request", null);
+      if (Date.now() - req.at < 10_000) this.sleepAgent(agents().find((x) => x.address === req.terminal), cx);
+    });
     // Opening a sleeping chat's tab wakes it. A tab put to sleep by hand stays
     // asleep until you've left it once.
     const f = focused();

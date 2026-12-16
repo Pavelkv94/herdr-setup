@@ -633,7 +633,7 @@ export default class Agents extends View {
         run("space.select", { id: sp.id });
         run("tab.select", { id: tab.id });
       })
-      .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "tab-list", kind: "popup", width: 210, height: 164, props: { mode: "agent", tab: tab.id, space: sp.id, name: text } }); })
+      .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "tab-list", kind: "popup", width: 210, height: 320, props: { mode: "agent", terminal: lead.terminal, tab: tab.id, space: sp.id, name: text } }); })
       .child(div().w(16).flex_none().flex().justify_center().opacity(waiting ? 0.9 : 0.6).child(pic))
       .child(h_flex().flex_1().min_w(0).gap(5).items_center()
         .child(div().min_w(0).max_w(showSpace ? 140 : 200).truncate().text_size(12.5).text_color(here ? t.foreground : t.muted).child(text))
@@ -658,9 +658,29 @@ export default class Agents extends View {
     return open ? [head, ...list.map((x) => this.termRow(t, x, true))] : [head];
   }
 
+  // A session moved by its row's menu (mods/tab-list): shared("agents-pr.move") = { terminal,
+  // place: "right" (beside the pane `under`) | "tab", under?, at }. Park takes its pane away (it
+  // keeps running); keep, once that pane is gone, gives it a new one. Taken once, if under 10 s old.
+  moveSession(cx) {
+    const req = shared("agents-pr.move");
+    if (!req || props()?.sortMenu || this.moving === req.at) return;
+    this.moving = req.at;
+    cx.spawn(async (cx) => {
+      await cx.sleep(0);
+      if (shared("agents-pr.move")?.at !== req.at) return;
+      setShared("agents-pr.move", null);
+      if (Date.now() - req.at > 10_000 || !panes().some((p) => p.terminal === req.terminal)) return;
+      run("terminal.park", { terminal: req.terminal });
+      for (let i = 0; i < 60 && panes().some((p) => p.terminal === req.terminal); i++) await cx.sleep(50);
+      if (req.under && panes().some((p) => p.pane === req.under)) run("pane.focus", { pane: req.under });
+      run("terminal.keep", { terminal: req.terminal, place: req.place === "tab" ? "tab" : "right" });
+    });
+  }
+
   render(cx) {
     const t = theme();
     if (props()?.sortMenu) return this.sortMenu(t);
+    this.moveSession(cx);
     const collapsed = narrow();
     const sort = sortOf();
     let list = agents();
@@ -780,7 +800,7 @@ export default class Agents extends View {
           .hover((s) => s.bg(t.hover))
           .on_click(() => run("pane.focus", { pane: a.pane }))
           // Right-click: rename the agent's tab, or close it (asks first).
-          .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "tab-list", kind: "popup", width: 210, height: 104, props: { mode: "agent", tab: a.tab, space: a.space, name: label(a) || a.program?.name || a.address } }); })
+          .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "tab-list", kind: "popup", width: 210, height: 320, props: { mode: "agent", terminal: a.address, tab: a.tab, space: a.space, name: label(a) || a.program?.name || a.address } }); })
           .child(div().flex_1().min_w(0).whitespace_nowrap().text_right().text_color(machine ? remoteColor(t) : t.muted).child(String(i + 1)))
           .child(h_flex().w(14).flex_none().items_center().justify_center().child(this.status(t, a, true)));
       }
@@ -831,7 +851,7 @@ export default class Agents extends View {
         })
         .on_click(() => run("pane.focus", { pane: a.pane }))
           // Right-click: rename the agent's tab, move it, or close it (asks first).
-          .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "tab-list", kind: "popup", width: 210, height: 164, props: { mode: "agent", tab: a.tab, space: a.space, name: label(a) || a.program?.name || a.address } }); })
+          .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "tab-list", kind: "popup", width: 210, height: 320, props: { mode: "agent", terminal: a.address, tab: a.tab, space: a.space, name: label(a) || a.program?.name || a.address } }); })
           // Drag a row onto another in the same space: its tab moves there (tab order = list order).
           .on_mouse_down("left", () => { this.drag = { tab: a.tab, space: a.space }; })
           .on_mouse_up("left", (_e, cx) => {
@@ -1000,7 +1020,7 @@ export default class Agents extends View {
           cx.notify();
         })
         .on_click(() => run("pane.focus", { pane: a.pane }))
-        .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "tab-list", kind: "popup", width: 210, height: 164, props: { mode: "agent", tab: a.tab, space: a.space, name } }); })
+        .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "tab-list", kind: "popup", width: 210, height: 320, props: { mode: "agent", terminal: a.address, tab: a.tab, space: a.space, name } }); })
         .on_mouse_down("left", () => { this.drag = { tab: a.tab, space: a.space }; })
         .on_mouse_up("left", (_e, cx) => {
           const d = this.drag; this.drag = null;
