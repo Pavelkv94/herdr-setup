@@ -23,7 +23,12 @@ Active layout: `layouts/main-limits.json`. Own mods (not shipped by Herdr):
   (`mods/sys-stats/sysstat.c`, built by the mod with clang if missing): one JSON
   snapshot per run. Polls every 5 s with the window in front, 15 s behind, never
   while hidden, and redraws only when the text changes.
-- `tasks`, `messages`, `files-md`, `tab-list`, `tabs-plus`, `spaces-plus`,
+- `files-md` — the Files panel: a file explorer (Material icons, git marks, ignored faded,
+  right-click menu, drag & drop, multi-select, ⌘Z/⌘⌫/⌘C/⌘V on the tree) with previews in the
+  panel (Markdown Preview/Edit, code, videos over the screen). Tree, menu, dialogs and file ops
+  adapted from herdr-powertools' file-explorer (Apache-2.0; icons MIT); keys are handled in the
+  tree itself, not keys.json, so ⌘Z stays the editor's in Markdown Edit.
+- `tasks`, `messages`, `tab-list`, `tabs-plus`, `spaces-plus`,
   `new-menu-plus`, `spotify`.
 
 Needs on the machine: `python3`, `clang` (Command Line Tools), `claude`, `codex`, `agy`, `hc`. Keychain items
