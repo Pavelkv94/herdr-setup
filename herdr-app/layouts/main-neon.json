@@ -1,0 +1,277 @@
+{
+  "id": "root",
+  "title": "Neon",
+  "theme": "main-neon",
+  "window_blur": true,
+  "background": {
+    "gradient": [
+      "#0a1030d9",
+      "#1b0a33d9"
+    ],
+    "angle": 160
+  },
+  "colors": {
+    "chrome": "#080c1c8c",
+    "canvas": "#00000000"
+  },
+  "terminal_opacity": 0.82,
+  "type": "row",
+  "children": [
+    {
+      "id": "sidebar",
+      "type": "column",
+      "children": [
+        {
+          "id": "brand",
+          "type": "block",
+          "content": {
+            "mod": "workspace-chrome-plus"
+          },
+          "size": {
+            "px": 46
+          },
+          "window_drag": true
+        },
+        {
+          "id": "sidebar-lists",
+          "type": "column",
+          "children": [
+            {
+              "id": "spaces",
+              "type": "block",
+              "content": {
+                "mod": "spaces-plus"
+              },
+              "size": {
+                "px": 40
+              },
+              "min": 40,
+              "max": 40
+            },
+            {
+              "id": "agents",
+              "type": "block",
+              "content": {
+                "mod": "agents-pr"
+              },
+              "size": {
+                "weight": 1
+              },
+              "min": 90
+            }
+          ]
+        },
+        {
+          "id": "spotify",
+          "type": "block",
+          "content": {
+            "mod": "spotify"
+          },
+          "size": {
+            "px": 72
+          }
+        },
+        {
+          "id": "sidebar-footer",
+          "type": "block",
+          "content": {
+            "mod": "workspace-chrome-plus",
+            "props": {
+              "footer": true
+            }
+          },
+          "size": {
+            "px": 41
+          }
+        }
+      ],
+      "size": {
+        "px": 268
+      },
+      "min": 44,
+      "max": 480,
+      "background": "chrome",
+      "resizable": false
+    },
+    {
+      "id": "work",
+      "type": "column",
+      "children": [
+        {
+          "id": "tabs",
+          "type": "block",
+          "content": {
+            "mod": "tabs-plus"
+          },
+          "size": {
+            "px": 42
+          },
+          "window_drag": true
+        },
+        {
+          "id": "work-body",
+          "type": "row",
+          "children": [
+            {
+              "id": "main",
+              "type": "block",
+              "content": {
+                "tab": "active",
+                "pane": {
+                  "header": {
+                    "content": {
+                      "mod": "pane"
+                    },
+                    "reveal": "always",
+                    "height": 30,
+                    "position": "top"
+                  },
+                  "background": "#070a16b3",
+                  "border": {
+                    "width": 1,
+                    "color": "#2a3a6e"
+                  },
+                  "focus": {
+                    "width": 1,
+                    "color": "accent"
+                  },
+                  "radius": 10,
+                  "gap": 8,
+                  "lone": true,
+                  "veil": 0.3
+                }
+              },
+              "floating": [
+                {
+                  "id": "agent-resume",
+                  "content": {
+                    "mod": "agent-resume"
+                  },
+                  "edge": "bottom",
+                  "align": "end"
+                },
+                {
+                  "id": "agent-sleep",
+                  "content": {
+                    "mod": "agent-sleep"
+                  },
+                  "edge": "bottom",
+                  "align": "start"
+                }
+              ]
+            },
+            {
+              "id": "panel",
+              "type": "column",
+              "children": [
+                {
+                  "id": "panel-body",
+                  "type": "stack",
+                  "children": [
+                    {
+                      "id": "files",
+                      "type": "block",
+                      "content": {
+                        "mod": "files-md"
+                      }
+                    },
+                    {
+                      "id": "changes",
+                      "type": "block",
+                      "content": {
+                        "mod": "changes"
+                      }
+                    },
+                    {
+                      "id": "messages",
+                      "type": "block",
+                      "content": {
+                        "mod": "messages"
+                      }
+                    },
+                    {
+                      "id": "tasks",
+                      "type": "block",
+                      "content": {
+                        "mod": "tasks"
+                      }
+                    }
+                  ],
+                  "active": "files"
+                }
+              ],
+              "size": {
+                "px": 368
+              },
+              "min": 280,
+              "max": 900,
+              "hidden": true
+            }
+          ],
+          "padding": 8,
+          "gap": 8
+        },
+        {
+          "id": "ai-limits",
+          "type": "block",
+          "content": {
+            "mod": "ai-limits"
+          },
+          "size": {
+            "px": 26
+          }
+        },
+        {
+          "id": "status-row",
+          "type": "row",
+          "size": {
+            "px": 28
+          },
+          "resizable": false,
+          "children": [
+            {
+              "id": "status",
+              "type": "block",
+              "content": {
+                "mod": "workspace-status"
+              },
+              "size": {
+                "weight": 1
+              }
+            },
+            {
+              "id": "sys-stats",
+              "type": "block",
+              "size": {
+                "px": 300
+              },
+              "content": {
+                "mod": "sys-stats",
+                "props": {
+                  "bar": true
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "resizable": false
+    }
+  ],
+  "terminal_padding": [
+    14,
+    12
+  ],
+  "divider": {
+    "width": 1,
+    "color": "border"
+  },
+  "titlebar": "none",
+  "traffic_lights": [
+    12,
+    16
+  ],
+  "link_handlers": [
+    "files-md"
+  ]
+}
