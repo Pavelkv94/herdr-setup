@@ -889,7 +889,9 @@ export default class Agents extends View {
       looseTerms = [];
       const head = groups[0]?.id === "pinned" ? [groups.shift()] : [];
       const spaceOf = (g) => g.space ?? g.members[0]?.space;
-      groups.sort((x, y) => (order.get(spaceOf(x)) ?? 1e9) - (order.get(spaceOf(y)) ?? 1e9));
+      // A space whose chats all sleep (no live agent, only agent-sleep's) goes last.
+      const asleep = (g) => (!g.members.length && g.sleeping?.length ? 1 : 0);
+      groups.sort((x, y) => asleep(x) - asleep(y) || (order.get(spaceOf(x)) ?? 1e9) - (order.get(spaceOf(y)) ?? 1e9));
       groups.unshift(...head);
       looseSleepers = sleepers.filter((z) => !z.sp);
     }
