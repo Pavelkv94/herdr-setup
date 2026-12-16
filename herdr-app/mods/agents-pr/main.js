@@ -405,27 +405,7 @@ export default class Agents extends View {
     });
   }
 
-  // The agent's own child sessions (Claude Code's Agent tool, Codex's spawned
-  // threads): no terminal of their own, so they come from tasks/work.py's summary.
-  // Shown under the agent like its Herdr sub-agents, after them.
-  childSessions(a, subs) {
-    const kids = this.bg?.[a.address]?.kids ?? [];
-    if (!kids.length) return [];
-    // The Herdr sub-agents above them no longer end the tree.
-    for (const s of subs) s.lines[0] = s.lines[0] === "\u2514" ? "\u251c" : s.lines[0] === "" ? "\u2502" : s.lines[0];
-    return kids.map((k, i) => ({
-      lines: [i === kids.length - 1 ? "\u2514" : "\u251c"],
-      child: true,
-      t: {
-        address: `${a.address}#${k.id}`, parent: a.address, pane: a.pane, program: a.program,
-        name: k.title + (k.type && !/^(general-purpose|subagent)$/i.test(k.type) ? ` \u00b7 ${k.type}` : ""),
-        status: k.status === "running" ? "working" : "idle", raw: k.status,
-      },
-    }));
-  }
-
   subRow(t, s, shown, compact) {
-    if (s.child) return this.childRow(t, s, compact);
     const k = s.t;
     const st = kidStatus(k, this.listed);
     const pic = icon(k.program, 14, t.foreground);
@@ -456,29 +436,6 @@ export default class Agents extends View {
       .when(Boolean(pic), el => el.child(div().mr(8).child(pic)))
       .child(div().flex_1().truncate().text_color(on ? t.foreground : t.muted).child(k.name || k.template || k.program?.name || k.address))
       .child(this.status(t, { status: st }, compact));
-  }
-
-  childRow(t, s, compact) {
-    const k = s.t;
-    const pic = icon(k.program, 12, t.muted);
-    const words = { running: "работает", done: "закончила", failed: "ошибка", stopped: "остановлена", lost: "потеряна" };
-    return h_flex()
-      .id(`kid-${k.address}`)
-      .pl(39).pr(8).rounded(8).h(26).flex_none().gap(0).items_center().text_size(12.5)
-      .hover((st) => st.bg(t.hover))
-      .tooltip(`Дочерняя сессия: ${k.name}\n${words[k.raw] ?? k.raw}. Нажми — открыть родительский чат и панель Tasks.`)
-      // No terminal to show: the parent's chat, with Tasks (its subagents in full) beside it.
-      .on_click(() => {
-        run("pane.focus", { pane: k.pane });
-        run("layout.select", { stack: "panel-body", child: "tasks" });
-        run("layout.show", { id: "panel" });
-      })
-      .children(s.lines.map(l => div().self_start().mt(-4).w(9).h(17).mr(4).flex_none()
-        .when(Boolean(l), el => el.border_l(1.5).border_color(t.input))
-        .when(l === "\u2514" || l === "\u251c", el => el.border_b(1.5).border_dashed().rounded_bl(6))))
-      .when(Boolean(pic), el => el.child(div().mr(8).opacity(0.7).child(pic)))
-      .child(div().flex_1().truncate().text_color(k.raw === "running" ? t.foreground : t.muted).child(k.name))
-      .child(this.status(t, { status: k.status }, compact));
   }
 
   // compact: a ! for blocked where a header already says "Needs you".
@@ -737,7 +694,9 @@ export default class Agents extends View {
 
     const withKids = (a, i, depth = 0) => {
       const tree = collapsed ? [] : this.tree(all, a.address);
-      const subs = collapsed ? [] : [...tree, ...this.childSessions(a, tree)];
+      // Only sub-agents with a terminal of their own (`hc run`), ones you can open.
+      // Claude Code's and Codex's in-chat subagents stay in the Tasks panel.
+      const subs = tree;
       const r = row(a, i, subs, depth);
       const branches = depth > 4 ? [] : branchPool.filter((k) => !k.pinned && branchOf.get(k.address) === a.address);
       return [r, ...(this.folded.has(a.address) ? [] : subs.map((s) => this.subRow(t, { ...s, space: a.space }, shown, byPriority))),
