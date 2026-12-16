@@ -35,8 +35,8 @@ Neon look (an experiment kept apart): `layouts/main-neon.json` is a copy of
 `pane-neon` (pane header clone: cyan wash on the focused pane, scanner glint while
 working, pulsing "Needs you"), `toast-neon` (notifications slide in, level stripe,
 one glint) and `neon-hud` (a right-edge drawer: clock and agent counts). Own mods
-add effects only while `shared("layout") === "main-neon"`: `agents-pr` (glint on
-working rows, pulse, flash on done), `ai-limits` (bars spring, pulse at ≥90%),
+add effects only while `shared("layout") === "main-neon"`: `agents-pr` (pulse,
+flash on done; no glint on rows: that stays in the pane header), `ai-limits` (bars spring, pulse at ≥90%),
 `sys-stats` (CPU sparkline), `spotify` (equalizer while playing), `files-md`
 (rows cascade in, changed file flashes). Under `main-limits` all of them look as
 before. Back: `herdr-app do layout.switch --name main-limits`. Animations are

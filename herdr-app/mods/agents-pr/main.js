@@ -1,16 +1,12 @@
 // Agents in grouped or priority views; parents take their most urgent sub-agent's place.
 
-import { View, div, image, svg, PathBuilder, Background } from "gpui-kit";
+import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
 import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout, exec, appHome } from "herdr";
 
-// Neon layout only (main-neon): a working agent's row has a glint sweeping its bottom edge, "Needs
-// you" pulses, and a row flashes once when its agent finishes. All native, and only while it lasts.
+// Neon layout only (main-neon): "Needs you" pulses, and a row flashes once when its agent
+// finishes. All native, and only while it lasts.
 const neon = () => shared("layout") === "main-neon";
-const GLINT = 70;
-const RECT = () => PathBuilder.fill().move_to("0%", "0%").line_to("100%", "0%").line_to("100%", "100%").line_to("0%", "100%").close().build();
-const gradient = (from, to, angle = 90) =>
-  globalThis.window.paint_path(RECT(), Background.linear_gradient(angle, from, to)).absolute().top(0).left(0).size_full();
 
 // agents-pr: Herdr's Agents list plus the pull request of each agent's branch (via `gh`).
 const SESS_PR_MS = 30_000;
@@ -816,9 +812,6 @@ export default class Agents extends View {
       return h_flex()
         .id(`ag-${a.address}`)
         .when(neon(), (el) => el.relative().overflow_hidden()
-          .when(a.status === "working", (el) => el.child(div().id(`ag-glint-${a.address}`).absolute().bottom(0).h(1).w(GLINT).left(-GLINT)
-            .loop("left", { from: -GLINT, to: 280, period: 3000 })
-            .child(gradient(`${t.working}00`, t.working, 90))))
           .when(Boolean(this.flash?.has(a.address)), (el) => el.child(div().id(`ag-flash-${a.address}`).absolute().top(0).left(0).size_full().rounded(8)
             .bg(`${t.done}40`).opacity(this.flash.get(a.address) ? 1 : 0).transition("opacity", { duration: 1400, easing: "ease-out" }))))
         .px(8)
