@@ -157,15 +157,6 @@
                   },
                   "edge": "bottom",
                   "align": "start"
-                },
-                {
-                  "id": "neon-hud",
-                  "content": {
-                    "mod": "neon-hud"
-                  },
-                  "edge": "right",
-                  "align": "center",
-                  "peek": 52
                 }
               ]
             },

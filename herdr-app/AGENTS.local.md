@@ -35,10 +35,10 @@ Active layout: `layouts/main-limits.json`. Own mods (not shipped by Herdr):
 
 Neon look (an experiment kept apart): `layouts/main-neon.json` is a copy of
 `main-limits` with window blur, a translucent blue-violet gradient, its own theme
-`themes/main-neon.json`, veiled inactive panes, and three mods used only there:
+`themes/main-neon.json`, veiled inactive panes, and two mods used only there:
 `pane-neon` (pane header clone: cyan wash on the focused pane, scanner glint while
-working, pulsing "Needs you"), `toast-neon` (notifications slide in, level stripe,
-one glint) and `neon-hud` (a right-edge drawer: clock and agent counts). Own mods
+working, pulsing "Needs you"), and `toast-neon` (notifications slide in, level stripe,
+one glint). Own mods
 add effects only while `shared("layout") === "main-neon"`: `agents-pr` (pulse,
 flash on done; no glint on rows: that stays in the pane header), `ai-limits` (bars spring, pulse at ≥90%),
 `sys-stats` (CPU sparkline), `spotify` (equalizer while playing), `files-md`
