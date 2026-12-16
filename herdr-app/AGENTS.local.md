@@ -17,10 +17,16 @@ Active layout: `layouts/main-limits.json`. Own mods (not shipped by Herdr):
   plain terminals and agents' memory use (`mem.py`).
 - `ai-limits` — bottom bar with Claude / Codex CT+My / Antigravity / ElevenLabs limits,
   wraps to more rows on narrow windows; subscription renewal in tooltips.
+- `sys-stats` — one line in the sidebar above Spotify: CPU %, RAM used (colored by
+  memory pressure), CPU die temperature, network ↓↑; details in tooltips. A light
+  replacement for the Stats menu bar app. Data from `~/.local/bin/herdr-sysstat`
+  (`mods/sys-stats/sysstat.c`, built by the mod with clang if missing): one JSON
+  snapshot per run. Polls every 5 s with the window in front, 15 s behind, never
+  while hidden, and redraws only when the text changes.
 - `tasks`, `messages`, `files-md`, `tab-list`, `tabs-plus`, `spaces-plus`,
   `new-menu-plus`, `spotify`.
 
-Needs on the machine: `python3`, `claude`, `codex`, `agy`, `hc`. Keychain items
+Needs on the machine: `python3`, `clang` (Command Line Tools), `claude`, `codex`, `agy`, `hc`. Keychain items
 the mods read (by name): `elevenlabs-api-key`,
 `Claude Code-credentials`; Codex reads `~/.codex/auth.json` and `~/.codex-2/auth.json`.
 Claude account: one, `~/.claude` (`env -u CLAUDE_CONFIG_DIR claude`).

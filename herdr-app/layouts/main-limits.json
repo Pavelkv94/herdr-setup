@@ -5,9 +5,6 @@
     "version": "0.1.15"
   },
   "type": "row",
-  "link_handlers": [
-    "files-md"
-  ],
   "children": [
     {
       "id": "sidebar",
@@ -52,6 +49,16 @@
               "min": 90
             }
           ]
+        },
+        {
+          "id": "sys-stats",
+          "type": "block",
+          "size": {
+            "px": 26
+          },
+          "content": {
+            "mod": "sys-stats"
+          }
         },
         {
           "id": "spotify",
@@ -239,5 +246,8 @@
   "traffic_lights": [
     12,
     16
+  ],
+  "link_handlers": [
+    "files-md"
   ]
 }
