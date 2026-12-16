@@ -1,23 +1,25 @@
-// System stats: one line with CPU load, memory, CPU temperature and SSD
-// read/write speed — a light replacement for the Stats menu bar app.
+// System stats: one line with CPU load, memory, CPU temperature and how full
+// the SSD is — a light replacement for the Stats menu bar app.
 //
 // Data: ~/.local/bin/herdr-sysstat (sysstat.c beside this file; built here with
-// clang on first start if it's missing). It prints one JSON snapshot and exits
-// (~0.6 ms of CPU); rates come from two snapshots. Polls every POLL_MS while the
-// window is in front, every IDLE_MS when it's in the background, never while
-// hidden, and redraws only when the text changes.
+// clang on first start, and again when the source is newer). It prints one JSON
+// snapshot and exits (~0.6 ms of CPU); the CPU load comes from two snapshots.
+// Polls every POLL_MS while the window is in front, every IDLE_MS when it's in
+// the background, never while hidden, and redraws only when the text changes.
 //
-// Hovering CPU or RAM lists the top apps (`herdr-sysstat procs`, processes grouped
-// by .app bundle): scanned once a second only while the pointer is there.
+// Hovering CPU or RAM opens a card with the top apps (`herdr-sysstat procs`,
+// processes grouped by .app bundle), the three hungriest highlighted. Processes
+// are scanned only while the pointer is there: first over 300 ms, then each second.
 
 import { View, div } from "gpui-kit";
-import { h_flex } from "gpui-base";
+import { h_flex, v_flex, Popup } from "gpui-base";
 import { exec, home, appHome, theme, window, checking } from "herdr";
 
 const BIN = `${home()}/.local/bin/herdr-sysstat`;
 const POLL_MS = 5_000;
 const IDLE_MS = 15_000;
-const TOP = 6;
+const TOP = 6; // apps listed in the card
+const HOT = 3; // of them highlighted
 
 function fmtBytes(n, digits = 1) {
   if (n == null) return "—";
@@ -26,14 +28,9 @@ function fmtBytes(n, digits = 1) {
   while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
   return `${n.toFixed(i >= 3 ? digits : 0)}${u[i]}`;
 }
-// Speeds: one decimal below 10 M/s ("2.4M"), whole numbers otherwise.
-function fmtRate(n) {
-  if (n == null) return "—";
-  if (n >= 1024 * 1024 && n < 10 * 1024 * 1024) return `${(n / 1024 / 1024).toFixed(1)}M`;
-  return fmtBytes(n, 1);
-}
+// Disk sizes the way Finder counts them (1 GB = 10^9 bytes).
+const fmtGB = (n) => `${Math.round(n / 1e9)} GB`;
 const PRESSURE = { 1: "normal", 2: "warning", 4: "critical" };
-const PROCS_NOTE = "Your processes only: system ones (WindowServer, kernel) need root.";
 
 export default class SysStats extends View {
   init(_props, cx) {
@@ -42,7 +39,7 @@ export default class SysStats extends View {
     this.s = null; // derived values for render
     this.width = 0;
     this.hover = null; // "cpu" | "mem" while the pointer is on it
-    this.procs = null; // last `procs` result
+    this.procs = null; // `procs` result of the current hover
     if (checking()) return;
     cx.spawn(async (cx) => {
       await this.ensureBin();
@@ -74,24 +71,20 @@ export default class SysStats extends View {
       const r = await exec(BIN, [], { timeout: 5_000 });
       if (r.code !== 0) throw new Error(r.stderr || `exit ${r.code}`);
       const d = JSON.parse(r.stdout);
-      const now = Date.now();
       const p = this.snap;
       const s = {
         mem: d.mem_used, memTotal: d.mem_total, pressure: d.pressure, swap: d.swap_used,
-        temp: d.temp, tempMax: d.temp_max, cpu: null, user: null, sys: null, read: null, write: null,
+        temp: d.temp, tempMax: d.temp_max, cpu: null, user: null, sys: null,
+        diskUsed: d.disk_total - d.disk_free, diskFree: d.disk_free, diskTotal: d.disk_total,
+        diskPct: d.disk_total ? (1 - d.disk_free / d.disk_total) * 100 : null,
       };
       if (p) {
         const [u, sy, id, ni] = d.cpu.map((v, i) => (v - p.cpu[i]) >>> 0); // ticks are u32
         const all = u + sy + id + ni;
         if (all > 0) { s.cpu = ((u + sy + ni) / all) * 100; s.user = (u + ni) / all * 100; s.sys = sy / all * 100; }
-        const dt = (now - this.prevAt) / 1000;
-        if (dt > 0) {
-          s.read = Math.max(0, d.disk_read - p.disk_read) / dt;
-          s.write = Math.max(0, d.disk_write - p.disk_write) / dt;
-        }
       }
       this.snap = d;
-      this.prevAt = now;
+      this.prevAt = Date.now();
       this.s = s;
       this.error = null;
     } catch (e) {
@@ -104,16 +97,21 @@ export default class SysStats extends View {
     if (key !== this.shown || this.hover) { this.shown = key; cx.notify(); }
   }
 
-  // Pointer on CPU or RAM: scan processes once a second until it leaves.
+  // Pointer on CPU or RAM: scan processes until it leaves; the card shows once
+  // the first scan is in.
   setHover(id, on, cx) {
-    if (on) this.hover = id;
-    else if (this.hover === id) this.hover = null;
+    if (on) { if (this.hover !== id) this.procs = null; this.hover = id; }
+    else if (this.hover === id) { this.hover = null; this.procs = null; }
+    cx.notify();
     if (!this.hover || this.scanning || checking()) return;
     this.scanning = true;
     cx.spawn(async (cx) => {
       try {
+        let ms = 300;
         while (this.hover) {
-          const r = await exec(BIN, ["procs"], { timeout: 5_000 }).catch(() => null);
+          const r = await exec(BIN, ["procs", String(ms)], { timeout: 5_000 }).catch(() => null);
+          ms = 1000;
+          if (!this.hover) break;
           if (r?.code === 0) { try { this.procs = JSON.parse(r.stdout); } catch {} }
           cx.notify();
         }
@@ -131,28 +129,46 @@ export default class SysStats extends View {
       s.cpu == null ? "—" : `${Math.round(s.cpu)}%`,
       fmtBytes(s.mem, 1), s.pressure,
       s.temp == null ? "—" : `${Math.round(s.temp)}°`,
-      fmtRate(s.read), fmtRate(s.write),
+      s.diskPct == null ? "—" : `${Math.round(s.diskPct)}%`,
     ];
   }
 
-  topList(kind) {
-    const list = this.procs?.[kind];
-    if (!list) return "Top apps: reading…";
-    const rows = list.slice(0, TOP).map((a) => {
-      const n = a.n > 1 ? ` (${a.n})` : "";
+  // The hover card: a summary, then the top apps with the HOT hungriest highlighted.
+  card(kind, summary) {
+    const t = theme();
+    const list = (this.procs?.[kind] ?? []).slice(0, TOP);
+    const rows = list.map((a, i) => {
+      const hot = i < HOT;
       const v = kind === "cpu" ? `${a.cpu < 10 ? a.cpu.toFixed(1) : Math.round(a.cpu)}%` : fmtBytes(a.mem, 2);
-      return `${v}   ${a.name}${n}`;
+      return h_flex().id(`${kind}-${i}`).gap(8).px(6).py(2).rounded(4).items_center()
+        .when(hot, (el) => el.bg(t.selected))
+        .child(div().flex_none().w(52).text_color(hot ? t.accent : t.muted).when(hot, (el) => el.font_semibold()).child(v))
+        .child(div().flex_1().truncate().text_color(hot ? t.foreground : t.muted).child(a.name))
+        .when(a.n > 1, (el) => el.child(div().flex_none().text_color(t.dim).child(`×${a.n}`)));
     });
-    const head = kind === "cpu" ? "Top apps (100% = one core):" : "Top apps by memory:";
-    return `${head}\n${rows.join("\n")}\n\n${PROCS_NOTE}`;
+    return v_flex().w(280).p(10).gap(3).bg(t.popover).border(1).border_color(t.border).rounded(8)
+      .text_size(11.5).text_color(t.foreground)
+      .children(summary.map((l, i) => div().text_color(i ? t.muted : t.foreground).child(l)))
+      .child(div().h(4))
+      .child(div().text_color(t.dim).child(kind === "cpu" ? "Top apps (100% = one core)" : "Top apps by memory"))
+      .children(rows)
+      .child(div().h(4))
+      .child(div().text_size(10.5).text_color(t.dim).child("Your processes only: system ones need root."));
   }
 
-  item(id, label, value, tip, color, hover) {
+  item(id, label, value, color) {
     const t = theme();
-    let el = h_flex().id(id).flex_none().gap(3).items_center().tooltip(tip);
-    if (hover) el = el.on_hover((on, cx) => this.setHover(id, on, cx));
+    let el = h_flex().id(id).flex_none().gap(3).items_center();
     if (label) el = el.child(div().text_color(t.dim).child(label));
     return el.child(div().text_color(color ?? t.foreground).child(value));
+  }
+
+  // CPU / RAM: the item opens the card on hover.
+  hoverItem(id, label, value, color, summary) {
+    const trigger = this.item(id, label, value, color).on_hover((on, cx) => this.setHover(id, on, cx));
+    const open = this.hover === id && this.procs;
+    return Popup.new(`${id}-card`, trigger).anchor("bottom_left")
+      .when(Boolean(open), (el) => el.content(div().pb(6).child(this.card(id, summary))));
   }
 
   render(_cx) {
@@ -167,38 +183,28 @@ export default class SysStats extends View {
         .child(this.error ? `sys-stats: ${this.error}` : "…"));
     }
 
-    const [cpu, mem, , temp, read, write] = this.line();
+    const [cpu, mem, , temp, disk] = this.line();
     const d = this.snap;
     const cpuColor = s.cpu == null ? null : s.cpu >= 85 ? crit : s.cpu >= 60 ? warn : null;
-    const cpuTip = (s.cpu == null ? "CPU" :
-      `CPU, all ${d.ncpu} cores: ${s.cpu.toFixed(1)}%\nuser ${s.user.toFixed(1)}% · system ${s.sys.toFixed(1)}%`) +
-      `\n\n${this.topList("cpu")}`;
+    const cpuSummary = s.cpu == null ? ["CPU"] :
+      [`CPU, all ${d.ncpu} cores: ${s.cpu.toFixed(1)}%`, `user ${s.user.toFixed(1)}% · system ${s.sys.toFixed(1)}%`];
 
     const memColor = s.pressure === 4 ? crit : s.pressure === 2 ? warn : null;
-    const memTip = `Memory used: ${fmtBytes(s.mem, 2)} of ${fmtBytes(s.memTotal, 0)}\n` +
-      `pressure: ${PRESSURE[s.pressure] ?? s.pressure} · swap: ${fmtBytes(s.swap, 2)}\n\n${this.topList("mem")}`;
+    const memSummary = [`Memory used: ${fmtBytes(s.mem, 2)} of ${fmtBytes(s.memTotal, 0)}`,
+      `pressure: ${PRESSURE[s.pressure] ?? s.pressure} · swap: ${fmtBytes(s.swap, 2)}`];
 
     const tempColor = s.temp == null ? null : s.temp >= 90 ? crit : s.temp >= 75 ? warn : null;
     const tempTip = s.temp == null ? "No CPU temperature sensors" :
       `CPU die temperature\naverage ${s.temp.toFixed(1)}° · hottest ${s.tempMax.toFixed(1)}°`;
 
-    const diskTip = `SSD read · write per second\n` +
-      `free ${fmtBytes(d.disk_free, 0)} of ${fmtBytes(d.disk_total, 0)}\n` +
-      `since boot: read ${fmtBytes(d.disk_read, 1)} · written ${fmtBytes(d.disk_write, 1)}`;
+    const diskColor = s.diskPct == null ? null : s.diskPct >= 95 ? crit : s.diskPct >= 85 ? warn : null;
+    const diskTip = `SSD: ${fmtGB(s.diskUsed)} used of ${fmtGB(s.diskTotal)}\n${fmtGB(s.diskFree)} free`;
 
-    const items = [
-      this.item("cpu", "CPU", cpu, cpuTip, cpuColor, true),
-      this.item("mem", "RAM", mem, memTip, memColor, true),
-      this.item("temp", "", temp, tempTip, tempColor),
-    ];
-    if (!this.width || this.width >= 210) {
-      items.push(h_flex().id("disk").flex_none().gap(3).items_center().tooltip(diskTip)
-        .child(div().text_color(t.dim).child("R"))
-        .child(div().text_color(t.foreground).child(read))
-        .child(div().w(3))
-        .child(div().text_color(t.dim).child("W"))
-        .child(div().text_color(t.foreground).child(write)));
-    }
-    return root.children(items);
+    return root.children([
+      this.hoverItem("cpu", "CPU", cpu, cpuColor, cpuSummary),
+      this.hoverItem("mem", "RAM", mem, memColor, memSummary),
+      this.item("temp", "", temp, tempColor).tooltip(tempTip),
+      this.item("disk", "SSD", disk, diskColor).tooltip(diskTip),
+    ]);
   }
 }

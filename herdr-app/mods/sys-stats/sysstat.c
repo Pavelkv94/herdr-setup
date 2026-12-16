@@ -1,10 +1,10 @@
 // herdr-sysstat: one snapshot of system counters as one line of JSON, for the
-// sys-stats mod. Cumulative counters (CPU ticks, disk bytes) are printed raw;
+// sys-stats mod. Cumulative counters (CPU ticks) are printed raw;
 // the mod turns two snapshots into rates. Only cheap kernel calls; no polling loop.
 //
 // `herdr-sysstat procs`: the top apps by CPU and by memory, processes grouped by
 // their outermost .app bundle (else by process name). Samples CPU time twice,
-// one second apart. Only this user's processes: others' need root.
+// `procs <ms>` apart (default 1000). Only this user's processes: others' need root.
 //
 // Build: clang -O2 -o ~/.local/bin/herdr-sysstat sysstat.c -framework IOKit -framework CoreFoundation
 #include <stdio.h>
@@ -17,7 +17,6 @@
 #include <libproc.h>
 #include <mach/mach_time.h>
 #include <CoreFoundation/CoreFoundation.h>
-#include <IOKit/IOKitLib.h>
 
 // Private IOHID API for temperature sensors (Apple Silicon), as used by most monitors.
 typedef struct __IOHIDEventSystemClient *IOHIDEventSystemClientRef;
@@ -114,14 +113,14 @@ static void print_top(app_t *apps, int n, int top) {
   putchar(']');
 }
 
-static int procs(void) {
+static int procs(int ms) {
   enum { MAX = 8192, TOP = 6 };
   static sample_t a[MAX], b[MAX];
   static app_t apps[MAX];
   mach_timebase_info_data_t tb; mach_timebase_info(&tb);
   uint64_t t0 = mach_absolute_time();
   int na = sample(a, MAX);
-  usleep(1000000);
+  usleep((useconds_t)ms * 1000);
   int nb = sample(b, MAX);
   double wall = (double)(mach_absolute_time() - t0) * tb.numer / tb.denom;  // ns
   int napps = 0;
@@ -151,7 +150,10 @@ static int procs(void) {
 
 int main(int argc, char **argv) {
   if (argc > 1 && !strcmp(argv[1], "sensors")) { temps(1); return 0; }
-  if (argc > 1 && !strcmp(argv[1], "procs")) return procs();
+  if (argc > 1 && !strcmp(argv[1], "procs")) {
+    int ms = argc > 2 ? atoi(argv[2]) : 1000;
+    return procs(ms < 50 ? 50 : ms > 5000 ? 5000 : ms);
+  }
   host_t host = mach_host_self();
 
   // CPU: cumulative ticks over all cores.
@@ -168,24 +170,6 @@ int main(int argc, char **argv) {
   int pressure = 0; sz = sizeof pressure; sysctlbyname("kern.memorystatus_vm_pressure_level", &pressure, &sz, NULL, 0);
   struct xsw_usage sw = {0}; sz = sizeof sw; sysctlbyname("vm.swapusage", &sw, &sz, NULL, 0);
 
-  // Disk: cumulative bytes read/written by every block storage driver.
-  uint64_t rd = 0, wr = 0;
-  io_iterator_t it;
-  if (IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("IOBlockStorageDriver"), &it) == KERN_SUCCESS) {
-    io_object_t d;
-    while ((d = IOIteratorNext(it))) {
-      CFDictionaryRef st = IORegistryEntryCreateCFProperty(d, CFSTR("Statistics"), NULL, 0);
-      if (st) {
-        int64_t v = 0;
-        CFNumberRef r = CFDictionaryGetValue(st, CFSTR("Bytes (Read)")), w = CFDictionaryGetValue(st, CFSTR("Bytes (Write)"));
-        if (r && CFNumberGetValue(r, kCFNumberSInt64Type, &v)) rd += v;
-        if (w && CFNumberGetValue(w, kCFNumberSInt64Type, &v)) wr += v;
-        CFRelease(st);
-      }
-      IOObjectRelease(d);
-    }
-    IOObjectRelease(it);
-  }
   // Free space of the data volume (its APFS container's free space).
   struct statfs fs = {0};
   statfs("/System/Volumes/Data", &fs);
@@ -194,8 +178,7 @@ int main(int argc, char **argv) {
          cpu.cpu_ticks[CPU_STATE_USER], cpu.cpu_ticks[CPU_STATE_SYSTEM], cpu.cpu_ticks[CPU_STATE_IDLE], cpu.cpu_ticks[CPU_STATE_NICE]);
   printf("\"mem_used\":%llu,\"mem_total\":%llu,\"pressure\":%d,\"swap_used\":%llu,",
          (unsigned long long)used, (unsigned long long)total, pressure, (unsigned long long)sw.xsu_used);
-  printf("\"disk_read\":%llu,\"disk_write\":%llu,\"disk_free\":%llu,\"disk_total\":%llu,",
-         (unsigned long long)rd, (unsigned long long)wr,
+  printf("\"disk_free\":%llu,\"disk_total\":%llu,",
          (unsigned long long)fs.f_bavail * fs.f_bsize, (unsigned long long)fs.f_blocks * fs.f_bsize);
   temps(0);
   printf("}\n");
