@@ -15,11 +15,11 @@ Active layout: `layouts/main-limits.json`. Own mods (not shipped by Herdr):
 - `agent-resume` — resumes agent sessions after a restart.
 - `agents-pr` — agent list grouped by space, with PRs, sleeping agents,
   plain terminals and agents' memory use (`mem.py`).
-  Right-click a row (menu: `tab-list`, mode "agent"): "Открыть рядом" moves the session
+  Right-click a row (menu: `tab-list`, mode "agent"): "Open beside" moves the session
   into the shown tab, right of the focused pane (`terminal.park`, then `terminal.keep
   place:right` once the pane is gone; done by agents-pr via shared `agents-pr.move`, since
-  keep right after park in one go fails); "В отдельную вкладку" moves it back out;
-  "Усыпить чат" asks agent-sleep via shared `agent-sleep.request`.
+  keep right after park in one go fails); "Move to own tab" moves it back out;
+  "Put to sleep" asks agent-sleep via shared `agent-sleep.request`.
 - `ai-limits` — bottom bar with Claude / Codex CT+My / Antigravity / ElevenLabs limits,
   wraps to more rows on narrow windows; subscription renewal in tooltips.
 - `sys-stats` — at the right end of the bottom status bar (layout row `status-row`:

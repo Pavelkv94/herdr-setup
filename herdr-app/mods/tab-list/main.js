@@ -3,9 +3,9 @@
 // props { mode: "tabs" } | { mode: "agent", terminal, tab, space, name }
 //   | { mode: "child", terminal, space, name, kept, tied }: a sub-agent's menu (agents-pr).
 // Closing always asks first (the shipped confirm dialog): it ends the tab's agents.
-// The agent menu also offers, where they make sense: "Открыть рядом" (the session moves into the
-// shown tab, right of the focused pane; its own tab goes if it was alone there), "В отдельную
-// вкладку" (back out into a tab of its own) and "Усыпить чат" (agent-sleep does it, with its own
+// The agent menu also offers, where they make sense: "Open beside" (the session moves into the
+// shown tab, right of the focused pane; its own tab goes if it was alone there), "Move to own
+// tab" (back out into a tab of its own) and "Put to sleep" (agent-sleep does it, with its own
 // checks: not while working, waiting, with background work or unsent text).
 
 import { View, div, svg, image } from "gpui-kit";
@@ -122,9 +122,9 @@ export default class TabList extends View {
     const n = 2 + (beside ? 1 : 0) + (shared_ ? 1 : 0) + (sleepy ? 1 : 0) + (i > 0 ? 1 : 0) + (i >= 0 && i < tabs.length - 1 ? 1 : 0);
     return v_flex().w_full().h(38 + n * 31 + (beside || shared_ || sleepy ? 9 : 0)).p(5).gap(1)
       .child(div().px(9).pt(3).pb(4).text_size(11).text_color(t.dim).truncate().child(p.name ?? "Agent"))
-      .when(beside, el => el.child(item("ag-beside", "mods/pane/split-right.svg", "Открыть рядом", openBeside)))
-      .when(shared_, el => el.child(item("ag-own-tab", "mods/tab-list/tab-out.svg", "В отдельную вкладку", ownTab)))
-      .when(sleepy, el => el.child(item("ag-sleep", "mods/tab-list/moon.svg", "Усыпить чат", sleep)))
+      .when(beside, el => el.child(item("ag-beside", "mods/pane/split-right.svg", "Open beside", openBeside)))
+      .when(shared_, el => el.child(item("ag-own-tab", "mods/tab-list/tab-out.svg", "Move to own tab", ownTab)))
+      .when(sleepy, el => el.child(item("ag-sleep", "mods/tab-list/moon.svg", "Put to sleep", sleep)))
       .when(beside || shared_ || sleepy, el => el.child(div().mx(7).my(4).h(1).flex_none().bg(t.border)))
       .child(item("ag-rename", "mods/tab-list/pencil.svg", "Rename…", () => run("tab.rename", { id: p.tab })))
       .when(i > 0, el => el.child(item("ag-up", "mods/tab-list/chevron-up.svg", "Move up", () => move(i - 1))))
