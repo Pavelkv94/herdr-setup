@@ -51,16 +51,6 @@
           ]
         },
         {
-          "id": "sys-stats",
-          "type": "block",
-          "size": {
-            "px": 26
-          },
-          "content": {
-            "mod": "sys-stats"
-          }
-        },
-        {
           "id": "spotify",
           "type": "block",
           "content": {
@@ -220,14 +210,37 @@
           }
         },
         {
-          "id": "status",
-          "type": "block",
-          "content": {
-            "mod": "workspace-status"
-          },
+          "id": "status-row",
+          "type": "row",
           "size": {
             "px": 28
-          }
+          },
+          "resizable": false,
+          "children": [
+            {
+              "id": "status",
+              "type": "block",
+              "content": {
+                "mod": "workspace-status"
+              },
+              "size": {
+                "weight": 1
+              }
+            },
+            {
+              "id": "sys-stats",
+              "type": "block",
+              "size": {
+                "px": 300
+              },
+              "content": {
+                "mod": "sys-stats",
+                "props": {
+                  "bar": true
+                }
+              }
+            }
+          ]
         }
       ],
       "resizable": false

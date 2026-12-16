@@ -1,4 +1,5 @@
-// System stats: one line with CPU load, memory, CPU temperature and how full
+// System stats: one line (in the sidebar, or with props {bar: true} beside the
+// bottom status bar) with CPU load, memory, CPU temperature and how full
 // the SSD is — a light replacement for the Stats menu bar app.
 //
 // Data: ~/.local/bin/herdr-sysstat (sysstat.c beside this file; built here with
@@ -13,7 +14,7 @@
 
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex, Popup } from "gpui-base";
-import { exec, home, appHome, theme, window, checking } from "herdr";
+import { exec, home, appHome, theme, window, checking, props } from "herdr";
 
 const BIN = `${home()}/.local/bin/herdr-sysstat`;
 const POLL_MS = 5_000;
@@ -175,8 +176,11 @@ export default class SysStats extends View {
     const t = theme();
     const warn = t.ansi3, crit = t.ansi1;
     const s = this.s;
-    const root = h_flex().id("root").size_full().px(12).items_center().justify_between()
-      .bg(t.chrome).text_size(11).text_color(t.muted)
+    // props.bar: beside the bottom status bar (workspace-status), in its style.
+    const bar = Boolean(props()?.bar);
+    const root = h_flex().id("root").size_full().items_center().bg(t.chrome).text_color(t.muted)
+      .when(bar, (el) => el.pr(14).gap(16).justify_end().border_t(1).border_color(t.border).text_size(11.8))
+      .when(!bar, (el) => el.px(12).justify_between().text_size(11))
       .on_size_change((size, cx) => { this.width = size.width; cx.notify(); });
     if (!s) {
       return root.child(div().text_color(this.error ? crit : t.dim)

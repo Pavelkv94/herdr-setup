@@ -17,7 +17,8 @@ Active layout: `layouts/main-limits.json`. Own mods (not shipped by Herdr):
   plain terminals and agents' memory use (`mem.py`).
 - `ai-limits` — bottom bar with Claude / Codex CT+My / Antigravity / ElevenLabs limits,
   wraps to more rows on narrow windows; subscription renewal in tooltips.
-- `sys-stats` — one line in the sidebar above Spotify: CPU %, RAM used (colored by
+- `sys-stats` — at the right end of the bottom status bar (layout row `status-row`:
+  shipped `workspace-status` + this mod with props `{bar: true}`, 300 px): CPU %, RAM used (colored by
   memory pressure), CPU die temperature, SSD % used (sizes in the tooltip).
   Hovering CPU or RAM opens a card with the top 6 apps (processes grouped by .app,
   the 3 hungriest highlighted), scanned only while hovered; only this user's
