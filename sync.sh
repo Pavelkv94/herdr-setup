@@ -4,6 +4,7 @@
 #   ./sync.sh export   copy own files from ~/.config/herdr-app into ./herdr-app
 #   ./sync.sh install  copy ./herdr-app into ~/.config/herdr-app (backs up what it replaces)
 #   ./sync.sh diff     show what differs between the repo and the live config
+#   ./sync.sh voice    build the dictation helper (./voice) into ~/.local/bin/herdr-voice
 #
 # "Own files" = what Herdr does not ship: mods and layouts missing from
 # installed.json, keys.json, settings.json, own themes, AGENTS.local.md,
@@ -86,9 +87,22 @@ diff_() {
   if diff -ru "$SRC" "$DIFF_TMP/live"; then echo "repo and live config match"; fi
 }
 
+voice_() {
+  # The Voice buttons' helper: Swift + FluidAudio (Parakeet V3) + WhisperKit (Whisper
+  # large-v3-turbo), both on the Neural Engine. The first build takes a few minutes;
+  # later ones only rebuild what changed.
+  (cd "$REPO/voice" && swift build -c release --build-system native)
+  mkdir -p "$HOME/.local/bin"
+  install -m 755 "$REPO/voice/.build/release/herdr-voice" "$HOME/.local/bin/herdr-voice"
+  echo "installed $HOME/.local/bin/herdr-voice; loading both models once…"
+  echo "(the first time this downloads ~2 GB and compiles them for the Neural Engine: several minutes)"
+  "$HOME/.local/bin/herdr-voice" warm
+}
+
 case "${1:-}" in
   export)  export_ ;;
   install) install_ ;;
   diff)    diff_ ;;
-  *) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+  voice)   voice_ ;;
+  *) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac

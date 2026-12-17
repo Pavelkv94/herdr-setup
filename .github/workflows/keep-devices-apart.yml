@@ -6,6 +6,7 @@ name: Keep device branches apart
 on:
   pull_request_target:
     types: [opened, reopened, edited, synchronize]
+  workflow_dispatch:               # manual run: a self-test, closes nothing
 
 permissions:
   pull-requests: write
@@ -22,6 +23,7 @@ jobs:
           FROM: ${{ github.event.pull_request.head.ref }}
           INTO: ${{ github.event.pull_request.base.ref }}
         run: |
+          [ -n "$PR" ] || { echo "manual run: nothing to check"; exit 0; }
           devices=" macbook-air macbook-pro "
           case "$devices" in *" $FROM "*) ;; *) echo "not from a device branch"; exit 0 ;; esac
           case "$devices" in *" $INTO "*) ;; *) echo "not into a device branch"; exit 0 ;; esac

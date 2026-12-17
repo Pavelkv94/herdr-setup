@@ -5,9 +5,16 @@ import { spaces, panes, agents, run, openOverlay, theme, window, shared, layout,
 // Same naming as the Agents list: an unnamed tab (or one named after its program)
 // shows the lead pane's live title, e.g. the task Claude Code put in the terminal title.
 const clean = (s) => (s ?? "").replace(/^[^\p{L}\p{N}]+/u, "").trim();
+// new-menu-plus names its tabs after the account ("Codex CT"): those count as automatic too.
+const LAUNCH_NAMES = new Set(["Codex CT", "Codex", "Claude Code", "Antigravity"]);
+// Codex titles its terminal "<topic> | <project folder>": keep the topic.
+const topic = (s, cwd) => {
+  const dir = (cwd ?? "").replace(/\/+$/, "").split("/").pop();
+  return dir && s.endsWith(` | ${dir}`) ? s.slice(0, -(dir.length + 3)).trim() : s;
+};
 function liveTitle(l) {
   const prog = l?.program?.name;
-  const live = clean(l?.title);
+  const live = topic(clean(l?.title), l?.cwd);
   const path = /^[~/]|^[A-Za-z]:\\/.test((l?.title ?? "").replace(/^[^\p{L}\p{N}~/]+/u, ""));
   return live && live !== prog && !path && !live.includes("@") && live.toLowerCase() !== l?.program?.key ? live : null;
 }
@@ -99,7 +106,7 @@ export default class Tabs extends View {
   tabName(c) {
     const inTab = panes().filter(p => p.tab === c.id && p.terminal);
     const lead = inTab.find(p => p.program?.agent) ?? inTab.find(p => p.focused) ?? inTab[0];
-    const auto = !c.named || /^tb\d+$/.test(c.name) || c.name === lead?.program?.name;
+    const auto = !c.named || /^tb\d+$/.test(c.name) || c.name === lead?.program?.name || LAUNCH_NAMES.has(c.name);
     return auto ? liveTitle(lead) ?? lead?.program?.name ?? c.name : c.name;
   }
 

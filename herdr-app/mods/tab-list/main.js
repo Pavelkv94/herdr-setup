@@ -1,11 +1,18 @@
 // tab-list: the tabs of the active space as a dropdown (opened from tabs-plus),
 // and the right-click menu of a row in the Agents list.
-// props { mode: "tabs" } | { mode: "agent", tab, space, name }.
+// props { mode: "tabs" } | { mode: "agent", terminal, tab, space, name }
+//   | { mode: "child", terminal, space, name, kept, tied }: a sub-agent's menu (agents-pr).
 // Closing always asks first (the shipped confirm dialog): it ends the tab's agents.
+// The agent menu also offers, where they make sense: "Open beside" (the session moves into the
+// shown tab, right of the focused pane; its own tab goes if it was alone there), "Move to own
+// tab" (back out into a tab of its own) and "Put to sleep" (agent-sleep does it, with its own
+// checks: not while working, waiting, with background work or unsent text).
 
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { spaces, panes, agents, run, openOverlay, closeOverlay, props, theme, shared } from "herdr";
+import { spaces, panes, agents, run, openOverlay, closeOverlay, props, theme, shared, setShared, exec, home, focused } from "herdr";
+
+const SLEEPY = new Set(["claude-code", "codex"]); // what agent-sleep can put to sleep
 
 const clean = (s) => (s ?? "").replace(/^[^\p{L}\p{N}]+/u, "").trim();
 function liveTitle(l) {
@@ -97,12 +104,53 @@ export default class TabList extends View {
     const tabs = spaces().find(s => s.id === p.space)?.tabs ?? [];
     const i = tabs.findIndex(x => x.id === p.tab);
     const move = (to) => run("tab.move", { id: p.tab, index: to + 1 });
-    return v_flex().w_full().h(160).p(5).gap(1)
+    // The session's pane, and the pane the person was in when they opened this menu.
+    const term = p.terminal ?? null, f = focused();
+    const own = term ? panes().find(x => x.terminal === term) : null;
+    const remote = (addr) => Boolean(addr?.includes("/"));
+    const beside = Boolean(own && f?.pane && f.tab && own.tab !== f.tab && !remote(term) && !remote(f.terminal));
+    const shared_ = own ? panes().filter(x => x.tab === own.tab && x.terminal).length > 1 : false;
+    const a = term ? agents().find(x => x.address === term) : null;
+    const asleep = (shared("agent-sleep.list") ?? []).some(r => r.terminal === term);
+    const sleepy = Boolean(a && SLEEPY.has(a.app ?? a.program?.key) && !remote(term) && !asleep);
+    const under = f?.pane;
+    // The move itself is agents-pr's (this menu is gone before it ends): park takes the session's
+    // pane away (it keeps running), and once it's gone, keep gives it a new one.
+    const openBeside = () => setShared("agents-pr.move", { terminal: term, place: "right", under, at: Date.now() });
+    const ownTab = () => setShared("agents-pr.move", { terminal: term, place: "tab", at: Date.now() });
+    const sleep = () => setShared("agent-sleep.request", { terminal: term, at: Date.now() });
+    const n = 2 + (beside ? 1 : 0) + (shared_ ? 1 : 0) + (sleepy ? 1 : 0) + (i > 0 ? 1 : 0) + (i >= 0 && i < tabs.length - 1 ? 1 : 0);
+    return v_flex().w_full().h(38 + n * 31 + (beside || shared_ || sleepy ? 9 : 0)).p(5).gap(1)
       .child(div().px(9).pt(3).pb(4).text_size(11).text_color(t.dim).truncate().child(p.name ?? "Agent"))
+      .when(beside, el => el.child(item("ag-beside", "mods/pane/split-right.svg", "Open beside", openBeside)))
+      .when(shared_, el => el.child(item("ag-own-tab", "mods/tab-list/tab-out.svg", "Move to own tab", ownTab)))
+      .when(sleepy, el => el.child(item("ag-sleep", "mods/tab-list/moon.svg", "Put to sleep", sleep)))
+      .when(beside || shared_ || sleepy, el => el.child(div().mx(7).my(4).h(1).flex_none().bg(t.border)))
       .child(item("ag-rename", "mods/tab-list/pencil.svg", "Rename…", () => run("tab.rename", { id: p.tab })))
       .when(i > 0, el => el.child(item("ag-up", "mods/tab-list/chevron-up.svg", "Move up", () => move(i - 1))))
       .when(i >= 0 && i < tabs.length - 1, el => el.child(item("ag-down", "mods/workspace-chrome/chevron-down.svg", "Move down", () => move(i + 1))))
       .child(item("ag-close", "mods/pane/close.svg", "Close tab…", () => askClose(p.tab, p.name ?? "this tab"), true));
+  }
+
+  // A sub-agent (a child session started with `hc run`): detach it into a chat of
+  // its own. It gets a tab in its parent's space (if it has none yet) and the label
+  // `detached=1`, which agents-pr reads to stop nesting it under the parent.
+  child(t) {
+    const p = props();
+    const detach = () => {
+      if (!p.kept) { if (p.space) run("space.select", { id: p.space }); run("terminal.keep", { terminal: p.terminal, place: "tab" }); }
+      else run("pane.focus", { terminal: p.terminal });
+      const args = ["label", p.terminal, "detached=1"];
+      exec("hc", args).then((r) => (r.code === 0 ? r : exec(`${home()}/.local/bin/hc`, args))).catch(() => exec(`${home()}/.local/bin/hc`, args).catch(() => {}));
+    };
+    return v_flex().w_full().h(p.tied ? 104 : 74).p(5).gap(1)
+      .child(div().px(9).pt(3).pb(4).text_size(11).text_color(t.dim).truncate().child(p.name ?? "Sub-agent"))
+      .child(h_flex().id("ch-detach").h(30).px(9).gap(10).rounded(7).items_center().flex_none()
+        .text_color(t.foreground).hover(s => s.bg(t.selected))
+        .on_click(() => { this.done(); detach(); })
+        .child(svg("mods/messages/branch.svg").size(13)).child("Открепить в отдельный чат"))
+      .when(Boolean(p.tied), el => el.child(div().px(9).pt(2).text_size(11).text_color(t.dim)
+        .child("Закроется вместе с родительским чатом")));
   }
 
   render() {
@@ -110,6 +158,6 @@ export default class TabList extends View {
     const p = props() ?? {};
     return div().id("tab-list").w_full().bg(t.popover).text_size(12.8).track_focus(this.handle)
       .on_key_down((e, cx) => { if (e.key === "escape") { this.done(); cx.stop_propagation(); } })
-      .child(p.mode === "agent" ? this.agent(t) : this.tabs(t));
+      .child(p.mode === "agent" ? this.agent(t) : p.mode === "child" ? this.child(t) : this.tabs(t));
   }
 }

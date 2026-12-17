@@ -371,7 +371,22 @@ def descendants(procs, root):
 
 
 UUID7 = re.compile(r"\b([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\b")
-ROLLOUTS = os.path.join(HOME, ".codex", "sessions", "*", "*", "*", "rollout-*.jsonl")
+# Every Codex account's home: ~/.codex, and ~/.codex-2 etc. (a second account runs with CODEX_HOME).
+CODEX_HOMES = [os.path.join(HOME, ".codex")] + sorted(glob.glob(os.path.join(HOME, ".codex-*")))
+ROLLOUT_GLOBS = [os.path.join(h, "sessions", "*", "*", "*", "rollout-*.jsonl") for h in CODEX_HOMES]
+
+
+def rollouts(name="rollout-*"):
+    return [f for g in ROLLOUT_GLOBS for f in glob.glob(g.replace("rollout-*", name))]
+
+
+def codex_home_of(f):
+    """The CODEX_HOME a rollout belongs to (the part before /sessions/)."""
+    return f.split("/sessions/")[0] if f and "/sessions/" in f else None
+
+
+def default_codex_home(h):
+    return not h or os.path.realpath(h) == os.path.realpath(CODEX_HOMES[0])
 
 
 def codex_tuis():
@@ -402,7 +417,7 @@ _HELD = {}
 def held_rollouts(pid):
     # lsof is slow (~1 s): once per pid per run.
     if pid not in _HELD:
-        _HELD[pid] = set(re.findall(r"n(/\S*?/\.codex/sessions/\S+?\.jsonl)", subprocess.run(
+        _HELD[pid] = set(re.findall(r"n(/\S*?/\.codex(?:-[^/\s]+)?/sessions/\S+?\.jsonl)", subprocess.run(
             ["lsof", "-p", pid, "-Fn"], capture_output=True, text=True).stdout))
     return _HELD[pid]
 
@@ -421,7 +436,7 @@ def rollout_meta(f):
 
 
 def rollout_by_id(sid):
-    for f in glob.glob(ROLLOUTS.replace("rollout-*", f"rollout-*{sid}")):
+    for f in rollouts(f"rollout-*{sid}"):
         return (f, rollout_meta(f))
     return None
 
@@ -445,7 +460,7 @@ def find_codex(tid):
     since = time.time() - etime_secs(etime) - 60
     metas = []
     if not _ALL:
-        _ALL.append(glob.glob(ROLLOUTS))
+        _ALL.append(rollouts())
     for f in _ALL[0]:
         try:
             if os.path.getmtime(f) < since:
@@ -650,7 +665,7 @@ def codex_list(tid):
                 agents.append(a)
     main_entries = jsonl_slice(main_f, 0, 3_000_000)[0] if main_f else []
     shells = codex_shells(c, proc_table(), main_entries)
-    out({"agent": "codex", "sessionId": main_m.get("id"), "cwd": c["cwd"], "now": ISO(now), "subagents": agents, "shells": shells,
+    out({"agent": "codex", "sessionId": main_m.get("id"), "cwd": c["cwd"], "codexHome": codex_home_of(main_f), "now": ISO(now), "subagents": agents, "shells": shells,
          "detached": codex_detached(c, tid) if DETACHED else []})
     return True
 
@@ -754,6 +769,29 @@ def codex_detached(c, tid):
             if " app-server" not in x["command"]]
 
 
+KIDS_KEEP = 3 * 3600  # a finished child session stays listed this long
+KIDS_MAX = 5          # finished ones shown at most, newest first
+
+
+def child_sessions(subs):
+    """The agent's own subagents (Claude Code's Agent tool, Codex's spawned threads)
+    as child rows for the Agents list: all running ones, the last few finished."""
+    now = time.time()
+    top = [a for a in subs if not a.get("parent")]
+    run = [a for a in top if a.get("status") == "running"]
+    done = []
+    for a in top:
+        if a.get("status") == "running":
+            continue
+        end = ts(a.get("ended") or a.get("started"))
+        if end and now - end <= KIDS_KEEP:
+            done.append((end, a))
+    done = [a for _, a in sorted(done, key=lambda x: x[0], reverse=True)[:KIDS_MAX]]
+    done.reverse()
+    return [{"id": a["id"], "title": a.get("title") or "subagent", "type": a.get("type"),
+             "status": a.get("status"), "quiet": bool(a.get("quiet"))} for a in done + run]
+
+
 def cmd_summary(tids):
     """Running subagents and background commands per terminal, for the Agents list."""
     import io, contextlib
@@ -770,8 +808,9 @@ def cmd_summary(tids):
         agents = [a["title"] for a in d.get("subagents") or [] if a.get("status") == "running"]
         shells = [x["title"] for x in d.get("shells") or [] if x.get("status") == "running"]
         loose = [x["title"] for x in d.get("detached") or []]
-        if agents or shells or loose:
-            res[tid] = {"agents": agents, "shells": shells, "loose": loose}
+        kids = child_sessions(d.get("subagents") or [])
+        if agents or shells or loose or kids:
+            res[tid] = {"agents": agents, "shells": shells, "loose": loose, "kids": kids}
     out(res)
 
 

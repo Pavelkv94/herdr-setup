@@ -10,11 +10,13 @@ from the macOS Keychain at run time.
 
 | Path | What it is |
 |---|---|
-| `herdr-app/mods/` | own mods: agent-sleep (puts idle agents to sleep), agents-pr (agent list + memory use), ai-limits (usage limits bar), tasks, messages and more |
+| `herdr-app/mods/` | own mods: agent-sleep (puts idle agents to sleep), agents-pr (agent list + memory use), ai-limits (usage limits bar, dictation buttons), tasks, messages and more |
 | `herdr-app/layouts/main-limits.json` | the main layout |
 | `herdr-app/keys.json`, `settings.json` | key bindings and settings |
 | `herdr-app/themes/` | own theme |
 | `herdr-app/AGENTS.local.md` | notes on this setup for agents |
+| `voice/` | `herdr-voice`, the dictation helper behind the Parakeet / Whisper buttons |
+| `sync.sh` | `install`, `export`, `diff` between this repo and Herdr; `voice` builds the helper |
 
 Herdr's shipped mods and machine state (`view.json`, `shared.json`, `data/`,
 `window.json`, …) are not included.
@@ -40,17 +42,26 @@ single commit: `git cherry-pick <commit>`. What enforces it:
 A new computer is a new branch: add it to the lists in `.githooks/pre-push`,
 `.github/workflows/keep-devices-apart.yml` and the branch rule on GitHub.
 
-**Once on the MacBook Pro**, after `main` was renamed to `macbook-pro`:
+## Dictation (the Parakeet / Whisper buttons)
+
+The buttons in the bottom bar record through our own Swift helper in `voice/`.
+Parakeet V3 ([FluidAudio](https://github.com/FluidInference/FluidAudio)) and
+Whisper large-v3-turbo ([WhisperKit](https://github.com/argmaxinc/argmax-oss-swift))
+both run on the Neural Engine and are loaded for each dictation, so nothing stays
+in memory between them. Parakeet is the fastest (about 0.1–0.5 s after Stop);
+Whisper is slower (about 1.5–4 s) but keeps English terms in Latin script.
+A level meter next to the buttons shows the microphone while recording; the
+text is pasted into the focused pane.
 
 ```sh
-cd ~/herdr-setup
-git fetch --prune origin
-git branch -m main macbook-pro
-git branch -u origin/macbook-pro macbook-pro
-git remote set-head origin -a
-git pull
-git config core.hooksPath .githooks   # ./sync.sh install does this too
+./sync.sh voice   # builds ~/.local/bin/herdr-voice, downloads and compiles both models
 ```
+
+The first build takes a few minutes, and the first model load downloads ~2 GB
+and compiles the models for the Neural Engine (several minutes, once). Models
+live in `~/Library/Application Support/FluidAudio` and
+`~/Library/Application Support/herdr-voice/whisperkit`. Every dictation is logged to
+`~/Library/Caches/herdr-voice/history.jsonl` (engine, length, time, text).
 
 ## Changed something → save it to the repo
 
@@ -80,6 +91,7 @@ git add -A && git commit -m "..." && git push   # to this computer's branch
    ```
    The Cursor token (`cursor-access-token`) and the Claude/Codex accounts
    appear once you sign in to those apps.
+5. Dictation: `./sync.sh voice` (see above).
 
 ## Leak protection
 

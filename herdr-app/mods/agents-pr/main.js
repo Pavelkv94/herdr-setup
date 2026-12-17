@@ -2,7 +2,18 @@
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
-import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout, exec, appHome } from "herdr";
+import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout, exec, appHome, home } from "herdr";
+
+// `hc label <terminal> <k=v>` (`k=` removes it), with hc from the PATH or ~/.local/bin.
+const hcLabel = (terminal, kv) => {
+  const args = ["label", terminal, kv];
+  const local = () => exec(`${home()}/.local/bin/hc`, args).catch(() => {});
+  exec("hc", args).then((r) => (r.code === 0 ? r : local()), local);
+};
+
+// Neon layout only (main-neon): "Needs you" pulses, and a row flashes once when its agent
+// finishes. All native, and only while it lasts.
+const neon = () => shared("layout") === "main-neon";
 
 // agents-pr: Herdr's Agents list plus the pull request of each agent's branch (via `gh`).
 const SESS_PR_MS = 30_000;
@@ -50,13 +61,21 @@ function leadPanes(all) {
   return leads;
 }
 
+// Names new-menu-plus gives the tabs it opens (an account per entry): still the
+// program's own name, so the agent's live title replaces them like any other.
+const LAUNCH_NAMES = new Set(["Codex CT", "Codex", "Claude Code", "Antigravity"]);
+// Codex titles its terminal "<topic> | <project folder>": keep the topic.
+const topic = (s, cwd) => {
+  const dir = (cwd ?? "").replace(/\/+$/, "").split("/").pop();
+  return dir && s.endsWith(` | ${dir}`) ? s.slice(0, -(dir.length + 3)).trim() : s;
+};
 function title(tab, l) {
   const prog = l?.program?.name;
-  const live = clean(l?.title);
+  const live = topic(clean(l?.title), l?.cwd);
   // clean() would strip a path's leading ~ or /: test the title with only its status glyph gone.
   const path = /^[~/]|^[A-Za-z]:\\/.test((l?.title ?? "").replace(/^[^\p{L}\p{N}~/]+/u, ""));
   const telling = live && live !== prog && !path && !live.includes("@") && live.toLowerCase() !== l?.program?.key;
-  return (tab.name === prog || !tab.named) && telling ? live : tab.name;
+  return (tab.name === prog || !tab.named || LAUNCH_NAMES.has(tab.name)) && telling ? live : tab.name;
 }
 const RANK = { blocked: 4, done: 3, working: 2, idle: 1 };
 // Programs that are agents even before they report a state (programs.json keys).
@@ -74,6 +93,16 @@ const SORTS = [
 const sortOf = () => SORTS.find((s) => s.id === shared("agents.sort")) ?? SORTS[0];
 const SECTION = { 4: "Needs you", 3: "Done", 2: "Working", 1: "Idle" };
 const SECTION_STATUS = { 4: "blocked", 3: "done", 2: "working" };
+
+// Remote machines get their own color: a frame around their space, a badge on their agents.
+const remoteColor = (t) => t.ansi6 ?? t.accent;
+function machineBadge(t, machine, id) {
+  const c = remoteColor(t);
+  return h_flex().id(id).flex_none().gap(3).px(5).h(16).rounded(4).items_center().bg(c + "26")
+    .tooltip(`Удалённая машина: ${machine}`)
+    .child(svg("mods/workspace-chrome/server.svg").size(10).flex_none().text_color(c))
+    .child(div().text_size(10).text_color(c).child(machine));
+}
 
 const fmtMb = (mb) => (mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${Math.round(mb)} MB`);
 
@@ -376,7 +405,8 @@ export default class Agents extends View {
 
   // Live sub-agents of `addr`, depth first, each with the tree lines in front of it.
   tree(all, addr, lead = []) {
-    const kids = all.filter((k) => k.parent === addr && k.state === "live");
+    // A sub-agent detached into a chat of its own (tab-list's "Открепить") is no kid.
+    const kids = all.filter((k) => k.parent === addr && k.state === "live" && k.labels?.detached !== "1");
     return kids.flatMap((k, i) => {
       const last = i === kids.length - 1;
       return [
@@ -404,6 +434,13 @@ export default class Agents extends View {
       .when(on, (el) => el.bg(t.raised))
       .hover((s) => s.bg(t.hover))
       .on_click(() => (this.listed.has(k.address) ? run("pane.focus", { terminal: k.address }) : this.peek(k.address)))
+      .on_mouse_down("right", (_e, cx) => {
+        cx.stop_propagation();
+        openOverlay({ mod: "tab-list", kind: "popup", width: 230, height: k.die_with_parent ? 104 : 74, props: {
+          mode: "child", terminal: k.address, space: s.space, kept: this.listed.has(k.address), tied: Boolean(k.die_with_parent),
+          name: k.name || k.template || k.program?.name || k.address,
+        } });
+      })
       .children(s.lines.map(l => div().self_start().mt(-4).w(9).h(17).mr(4).flex_none()
         .when(Boolean(l), el => el.border_l(1.5).border_color(t.input))
         .when(l === "└" || l === "├", el => el.border_b(1.5).rounded_bl(6))))
@@ -471,8 +508,9 @@ export default class Agents extends View {
     const color = t[a.status] ?? t.dim;
     if (a.status === "working") return svg("mods/workspace-chrome/spinner.svg").size(12).mx(1).flex_none().text_color(t.working).spin(900);
     if (a.status !== "blocked") { const bg = this.bgStatus(t, a, compact); if (bg) return bg; }
-    if (a.status === "blocked" && compact) return div().size(14).flex_none().rounded(4).bg(t.blocked + "26").text_size(10.5).font_bold().text_color(t.blocked).flex().items_center().justify_center().child("!");
-    if (a.status === "blocked") return div().flex_none().px(6).h(18).rounded(5).bg(t.blocked + "26").text_size(10.5).font_semibold().text_color(t.blocked).flex().items_center().child("Needs you");
+    const pulse = (el) => el.when(neon(), (el) => el.id(`need-${a.address ?? "group"}`).loop("opacity", { from: 0.45, to: 1, period: 900 }));
+    if (a.status === "blocked" && compact) return pulse(div().size(14).flex_none().rounded(4).bg(t.blocked + "26").text_size(10.5).font_bold().text_color(t.blocked).flex().items_center().justify_center().child("!"));
+    if (a.status === "blocked") return pulse(div().flex_none().px(6).h(18).rounded(5).bg(t.blocked + "26").text_size(10.5).font_semibold().text_color(t.blocked).flex().items_center().child("Needs you"));
     // Idle: a ring; done: a dot.
     if (a.status === "idle") return div().size(7).mx(3).flex_none().rounded(4).border(1.5).border_color(t.idle ?? t.dim);
     return div().size(7).mx(3).flex_none().rounded(4).bg(a.status === "done" ? color : t.dim + "00");
@@ -602,7 +640,7 @@ export default class Agents extends View {
         run("space.select", { id: sp.id });
         run("tab.select", { id: tab.id });
       })
-      .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "tab-list", kind: "popup", width: 210, height: 164, props: { mode: "agent", tab: tab.id, space: sp.id, name: text } }); })
+      .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "tab-list", kind: "popup", width: 210, height: 320, props: { mode: "agent", terminal: lead.terminal, tab: tab.id, space: sp.id, name: text } }); })
       .child(div().w(16).flex_none().flex().justify_center().opacity(waiting ? 0.9 : 0.6).child(pic))
       .child(h_flex().flex_1().min_w(0).gap(5).items_center()
         .child(div().min_w(0).max_w(showSpace ? 140 : 200).truncate().text_size(12.5).text_color(here ? t.foreground : t.muted).child(text))
@@ -627,13 +665,54 @@ export default class Agents extends View {
     return open ? [head, ...list.map((x) => this.termRow(t, x, true))] : [head];
   }
 
+  // A session moved by its row's menu (mods/tab-list) or a beside pane's close button
+  // (mods/pane-plus): shared("agents-pr.move") = { terminal, place: "right" (beside the pane
+  // `under`) | "tab", under?, stay?, at }. Park takes its pane away (it keeps running); keep, once
+  // that pane is gone, gives it a new one. A session put beside gets the label `beside=1` (its
+  // close button then sends it back), one sent to a tab loses it. `stay`: keep can't help showing
+  // the new tab, so the tab it left, and a pane there, are shown again. Taken once, under 10 s old.
+  moveSession(cx) {
+    const req = shared("agents-pr.move");
+    if (!req || props()?.sortMenu || this.moving === req.at) return;
+    this.moving = req.at;
+    cx.spawn(async (cx) => {
+      await cx.sleep(0);
+      if (shared("agents-pr.move")?.at !== req.at) return;
+      setShared("agents-pr.move", null);
+      const own = panes().find((p) => p.terminal === req.terminal);
+      if (Date.now() - req.at > 10_000 || !own) return;
+      const toTab = req.place === "tab";
+      const back = toTab && req.stay ? panes().find((p) => p.tab === own.tab && p.pane !== own.pane) : null;
+      run("terminal.park", { terminal: req.terminal });
+      for (let i = 0; i < 60 && panes().some((p) => p.terminal === req.terminal); i++) await cx.sleep(50);
+      if (req.under && panes().some((p) => p.pane === req.under)) run("pane.focus", { pane: req.under });
+      run("terminal.keep", { terminal: req.terminal, place: toTab ? "tab" : "right" });
+      hcLabel(req.terminal, toTab ? "beside=" : "beside=1");
+      if (back) {
+        for (let i = 0; i < 60 && !panes().some((p) => p.terminal === req.terminal); i++) await cx.sleep(50);
+        run("tab.select", { id: back.tab });
+        run("pane.focus", { pane: back.pane });
+      }
+    });
+  }
+
   render(cx) {
     const t = theme();
     if (props()?.sortMenu) return this.sortMenu(t);
+    this.moveSession(cx);
     const collapsed = narrow();
     const sort = sortOf();
     let list = agents();
+    const before = this.listed;
     this.listed = new Map(list.map((a) => [a.address, a.status]));
+    // Neon: an agent that has just finished flashes its row once (drawn at full, then faded out).
+    if (neon() && before) for (const a of list) {
+      const was = before.get(a.address);
+      if (a.status !== "done" || !was || was === "done") continue;
+      (this.flash ??= new Map()).set(a.address, true);
+      cx.timer.after(60, (cx) => { this.flash?.set(a.address, false); cx.notify(); });
+      cx.timer.after(1700, (cx) => { this.flash?.delete(a.address); cx.notify(); });
+    }
     const all = terminals();
     this.migratePins(all);
     const shown = focused()?.agent;
@@ -667,10 +746,13 @@ export default class Agents extends View {
     setAgentOrder(list.map((a) => a.address));
 
     const withKids = (a, i, depth = 0) => {
-      const subs = collapsed ? [] : this.tree(all, a.address);
+      const tree = collapsed ? [] : this.tree(all, a.address);
+      // Only sub-agents with a terminal of their own (`hc run`), ones you can open.
+      // Claude Code's and Codex's in-chat subagents stay in the Tasks panel.
+      const subs = tree;
       const r = row(a, i, subs, depth);
       const branches = depth > 4 ? [] : branchPool.filter((k) => !k.pinned && branchOf.get(k.address) === a.address);
-      return [r, ...(this.folded.has(a.address) ? [] : subs.map((s) => this.subRow(t, s, shown, byPriority))),
+      return [r, ...(this.folded.has(a.address) ? [] : subs.map((s) => this.subRow(t, { ...s, space: a.space }, shown, byPriority))),
         ...branches.flatMap((k) => withKids(k, i, depth + 1))];
     };
 
@@ -737,8 +819,8 @@ export default class Agents extends View {
           .hover((s) => s.bg(t.hover))
           .on_click(() => run("pane.focus", { pane: a.pane }))
           // Right-click: rename the agent's tab, or close it (asks first).
-          .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "tab-list", kind: "popup", width: 210, height: 104, props: { mode: "agent", tab: a.tab, space: a.space, name: label(a) || a.program?.name || a.address } }); })
-          .child(div().flex_1().min_w(0).whitespace_nowrap().text_right().text_color(t.muted).child(String(i + 1)))
+          .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "tab-list", kind: "popup", width: 210, height: 320, props: { mode: "agent", terminal: a.address, tab: a.tab, space: a.space, name: label(a) || a.program?.name || a.address } }); })
+          .child(div().flex_1().min_w(0).whitespace_nowrap().text_right().text_color(machine ? remoteColor(t) : t.muted).child(String(i + 1)))
           .child(h_flex().w(14).flex_none().items_center().justify_center().child(this.status(t, a, true)));
       }
       const when = this.since(a);
@@ -768,6 +850,9 @@ export default class Agents extends View {
       const name = full ? a.space_name || label(a) : more ?? (/^\d+$/.test(label(a)) ? a.program?.name || label(a) : label(a));
       return h_flex()
         .id(`ag-${a.address}`)
+        .when(neon(), (el) => el.relative().overflow_hidden()
+          .when(Boolean(this.flash?.has(a.address)), (el) => el.child(div().id(`ag-flash-${a.address}`).absolute().top(0).left(0).size_full().rounded(8)
+            .bg(`${t.done}40`).opacity(this.flash.get(a.address) ? 1 : 0).transition("opacity", { duration: 1400, easing: "ease-out" }))))
         .px(8)
         .when(depth > 0, (el) => el.pl(8 + depth * 16))
         .h(30)
@@ -785,7 +870,7 @@ export default class Agents extends View {
         })
         .on_click(() => run("pane.focus", { pane: a.pane }))
           // Right-click: rename the agent's tab, move it, or close it (asks first).
-          .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "tab-list", kind: "popup", width: 210, height: 164, props: { mode: "agent", tab: a.tab, space: a.space, name: label(a) || a.program?.name || a.address } }); })
+          .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "tab-list", kind: "popup", width: 210, height: 320, props: { mode: "agent", terminal: a.address, tab: a.tab, space: a.space, name: label(a) || a.program?.name || a.address } }); })
           // Drag a row onto another in the same space: its tab moves there (tab order = list order).
           .on_mouse_down("left", () => { this.drag = { tab: a.tab, space: a.space }; })
           .on_mouse_up("left", (_e, cx) => {
@@ -816,12 +901,15 @@ export default class Agents extends View {
         .child(h_flex().flex_1().min_w(0).gap(5).items_center()
           .child(div().min_w(0).max_w(full && more ? 120 : 200).truncate().text_color(idle ? t.muted : t.foreground).child(name))
           .when(full && Boolean(more), el => el.child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(`\u00b7 ${more}`))))
-        .when(Boolean(machine), el => el.child(div().text_size(10).text_color(t.dim).child(machine)))
-        .when(subs.length > 0, el => el.child(fold(a, subs)))
+        .when(Boolean(machine) && full, el => el.child(machineBadge(t, machine, `mach-${a.address}`)))
+        // Hover adds the memory left of the fold chevron; the chevron stays put:
+        // the age and the pin share one fixed-width slot to its right.
         .when(this.hovered === a.address && this.mem.agents?.[a.address] != null,
           el => el.child(div().flex_none().text_size(11).text_color(t.dim).child(fmtMb(this.mem.agents[a.address]))))
-        .when(this.hovered === a.address, el => el.child(pin))
-        .when(this.hovered !== a.address && Boolean(when), el => el.child(div().flex_none().text_size(11).text_color(t.dim).child(duration(now - when))))
+        .when(subs.length > 0, el => el.child(fold(a, subs)))
+        .child(h_flex().w(30).flex_none().justify_end().items_center()
+          .when(this.hovered === a.address, el => el.child(pin))
+          .when(this.hovered !== a.address && Boolean(when), el => el.child(div().flex_none().text_size(11).text_color(t.dim).child(duration(now - when)))))
         .when(prList.length > 0, el => el.child(this.prSummary(t, a, prList)))
         .child(this.status(t, a, byPriority && !isPinned));
     };
@@ -857,15 +945,45 @@ export default class Agents extends View {
       looseTerms = [];
       const head = groups[0]?.id === "pinned" ? [groups.shift()] : [];
       const spaceOf = (g) => g.space ?? g.members[0]?.space;
-      groups.sort((x, y) => (order.get(spaceOf(x)) ?? 1e9) - (order.get(spaceOf(y)) ?? 1e9));
+      // A space whose chats all sleep (no live agent, only agent-sleep's) goes last.
+      const asleep = (g) => (!g.members.length && g.sleeping?.length ? 1 : 0);
+      groups.sort((x, y) => asleep(x) - asleep(y) || (order.get(spaceOf(x)) ?? 1e9) - (order.get(spaceOf(y)) ?? 1e9));
       groups.unshift(...head);
       looseSleepers = sleepers.filter((z) => !z.sp);
     }
 
+    // The machine of a space group, if it's not this computer.
+    const spaceById = new Map(spaces().map((sp) => [sp.id, sp]));
+    const remoteOf = (g) => {
+      if (!g.id.startsWith("sp-")) return null;
+      const id = g.space ?? g.members[0]?.space;
+      return spaceById.get(id)?.machine ?? g.members.find((a) => a.address.includes("/"))?.address.split("/")[0] ?? null;
+    };
+    // A remote space's rows sit in a tinted frame of the remote color.
+    const frame = (g, body) => !remoteOf(g) ? body : [v_flex().id(`rf-${g.id}`).flex_none().mt(6).pb(4).rounded(10)
+      .bg(remoteColor(t) + "0d").border_1().border_color(remoteColor(t) + "40").children(body)];
     // A group's header; it folds the group. Folded, it says how many and the most urgent state.
     const header = (g) => {
       const open = !this.folded.has(g.id);
       const top = g.members.reduce((m, a) => ((RANK[a.status] ?? 0) > (RANK[m] ?? 0) ? a.status : m), null);
+      // A space's header gets "+" on hover (as in Claude desktop): the new-session menu, for that space.
+      const spaceId = g.id.startsWith("sp-") ? (g.space ?? g.members[0]?.space) : null;
+      const remote = remoteOf(g);
+      const add = div()
+        .id(`new-${g.id}`)
+        .flex_none()
+        .p(2)
+        .rounded(4)
+        .text_color(t.dim)
+        .cursor_pointer()
+        .hover((s) => s.bg(t.hover).text_color(t.foreground))
+        .tooltip(`New session in “${g.label}”`)
+        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+        .on_click((_e, cx) => {
+          cx.stop_propagation();
+          openOverlay({ mod: "new-menu-plus", kind: "popup", width: 250, height: 543, props: { space: spaceId } });
+        })
+        .child(svg("mods/workspace-chrome/plus.svg").size(12));
       return h_flex()
         .id(g.id)
         .px(8)
@@ -878,24 +996,24 @@ export default class Agents extends View {
         .font_medium()
         .cursor_pointer()
         .hover((s) => s.text_color(t.foreground))
+        .on_hover((on, cx) => {
+          if (on) this.hoveredHead = g.id;
+          else if (this.hoveredHead === g.id) this.hoveredHead = null;
+          cx.notify();
+        })
         .on_click((_e, cx) => {
           open ? this.folded.add(g.id) : this.folded.delete(g.id);
           cx.notify();
         })
-        .child(div().truncate().text_color(t[g.status] ?? t.dim).child(g.label))
+        .when(Boolean(remote), (el) => el.child(svg("mods/workspace-chrome/server.svg").size(11).flex_none().text_color(remoteColor(t))))
+        .child(div().truncate().text_color(remote ? remoteColor(t) : (t[g.status] ?? t.dim)).child(g.label))
+        .when(Boolean(remote) && remote !== g.label, (el) => el.child(div().flex_none().text_color(t.dim).child(`\u00b7 ${remote}`)))
+        .when(Boolean(remote), (el) => el.tooltip(`Удалённая машина: ${remote}`))
         .when((byPriority || !open) && g.members.length > 0, (el) => el.child(div().text_color(t.dim).child(String(g.members.length))))
         .when(!open && (g.sleeping?.length ?? 0) > 0, (el) => el.child(div().text_color(t.dim).child(`💤 ${g.sleeping.length}`)))
         .when(!open && (g.terms?.length ?? 0) > 0, (el) => el.child(div().text_color(t.dim).child(`⌨ ${g.terms.length}`)))
         .child(div().flex_1())
-        // "+" next to a space: the new-tab menu (agents, terminal) for that space.
-        .when(g.id.startsWith("sp-"), (el) => el.child(div().id(`${g.id}-new`).size(18).flex_none().flex().items_center().justify_center()
-          .rounded(4).text_size(14).text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground))
-          .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-          .on_click((_e, cx) => {
-            cx.stop_propagation();
-            openOverlay({ mod: "new-menu-plus", kind: "popup", width: 250, height: 543, props: { space: g.id.slice(3) } });
-          })
-          .child("+")))
+        .when(Boolean(spaceId) && this.hoveredHead === g.id, (el) => el.child(add))
         .when(!open, (el) => el
           .when(!byPriority && top && top !== "idle", (el) => el.child(this.status(t, { status: top }, true)))
           .child(svg("mods/workspace-chrome/chevron-right.svg").size(11).flex_none().text_color(t.dim)));
@@ -921,7 +1039,7 @@ export default class Agents extends View {
           cx.notify();
         })
         .on_click(() => run("pane.focus", { pane: a.pane }))
-        .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "tab-list", kind: "popup", width: 210, height: 164, props: { mode: "agent", tab: a.tab, space: a.space, name } }); })
+        .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "tab-list", kind: "popup", width: 210, height: 320, props: { mode: "agent", terminal: a.address, tab: a.tab, space: a.space, name } }); })
         .on_mouse_down("left", () => { this.drag = { tab: a.tab, space: a.space }; })
         .on_mouse_up("left", (_e, cx) => {
           const d = this.drag; this.drag = null;
@@ -937,15 +1055,17 @@ export default class Agents extends View {
         .child(div().w_full().px(4).text_center().truncate().text_size(11)
           .text_color(a.status === "idle" && !a.focused ? t.muted : t.foreground).child(shortName(name) || name))
         .when(prList.length > 0, (el) => el.child(div().absolute().top(2).right(2).child(this.prSummary(t, a, prList))))
-        .when(branchOf.has(a.address), (el) => el.child(div().absolute().top(4).left(4).text_color(t.accent).child(svg("mods/messages/branch.svg").size(11))));
+        .when(branchOf.has(a.address), (el) => el.child(div().absolute().top(4).left(4).text_color(t.accent).child(svg("mods/messages/branch.svg").size(11))))
+        .when(a.address.includes("/"), (el) => el.child(div().absolute().bottom(18).left(4).text_color(remoteColor(t))
+          .child(svg("mods/workspace-chrome/server.svg").size(11))));
     };
-    const gridRows = !grid ? [] : groups.flatMap((g) => [header(g), ...(this.folded.has(g.id) ? [] :
-      [h_flex().flex_wrap().gap(6).pb(4).children(g.members.flatMap((a) => family(a)).map(card))])]);
+    const gridRows = !grid ? [] : groups.flatMap((g) => frame(g, [header(g), ...(this.folded.has(g.id) ? [] :
+      [h_flex().flex_wrap().gap(6).pb(4).children(g.members.flatMap((a) => family(a)).map(card))])]));
     const rows = grid ? gridRows : collapsed
       ? list.flatMap(withKids)
-      : groups.flatMap((g) => [header(g), ...(this.folded.has(g.id) ? [] :
+      : groups.flatMap((g) => frame(g, [header(g), ...(this.folded.has(g.id) ? [] :
         [...g.members.flatMap(withKids), ...(g.sleeping ?? []).map((z) => this.sleepRow(t, z, now, false)),
-          ...(g.terms ?? []).map((x) => this.termRow(t, x, false))])]);
+          ...(g.terms ?? []).map((x) => this.termRow(t, x, false))])]));
     // Chats agent-sleep stopped, and agent-less tabs, that have no space group here: groups of their own.
     if (!collapsed) rows.push(...this.sleepingRows(t, now, looseSleepers), ...this.termGroupRows(t, looseTerms));
 

@@ -6,7 +6,7 @@
 // Ended ones stay until "Clear finished". Data: work.py (session files on disk).
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { exec, focused, run, notify, theme, appHome, settings } from "herdr";
+import { exec, focused, run, notify, theme, appHome, settings, home } from "herdr";
 
 const POLL_MS = 3000;
 const ACCOUNTS = { ".claude": "Claude CT", ".claude-account2": "Claude My" };
@@ -243,7 +243,7 @@ export default class Tasks extends View {
     const shells = (d?.shells ?? []).filter((s) => !this.cleared.has(s.id));
     const nRun = agents.filter((a) => a.status === "running").length + shells.filter((s) => s.status === "running").length;
     const finished = agents.length + shells.length - nRun;
-    const who = d?.agent === "codex" ? "Codex" : d?.configDir ? ACCOUNTS[d.configDir.split("/").pop()] ?? "Claude" : null;
+    const who = d?.agent === "codex" ? (!d.codexHome || d.codexHome === `${home()}/.codex` ? "Codex" : "Codex My") : d?.configDir ? ACCOUNTS[d.configDir.split("/").pop()] ?? "Claude" : null;
 
     // Children right under their parent, indented; running ones first among roots.
     const byParent = new Map();

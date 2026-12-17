@@ -127,7 +127,7 @@ def find_codex(tid):
     if not c:
         return None
     f, m = c["main"] or (None, {})
-    return {"cwd": c["cwd"], "sessionId": m.get("id"), "file": f}
+    return {"cwd": c["cwd"], "sessionId": m.get("id"), "file": f, "codexHome": work.codex_home_of(f)}
 
 
 CODEX_SKIP = ("<environment_context>", "# AGENTS.md instructions", "<user_instructions>", "<permissions",
@@ -177,7 +177,7 @@ def cmd_list(tid):
         return out({"agent": "claude", "configDir": c["configDir"], "sessionId": c["sessionId"], "cwd": c["cwd"], "messages": claude_messages(c)})
     x = find_codex(tid)
     if x:
-        return out({"agent": "codex", "sessionId": x["sessionId"], "cwd": x["cwd"], "messages": codex_messages(x)})
+        return out({"agent": "codex", "sessionId": x["sessionId"], "cwd": x["cwd"], "codexHome": x.get("codexHome"), "messages": codex_messages(x)})
     out({"agent": None, "messages": []})
 
 
@@ -253,14 +253,17 @@ def cmd_branch_codex(info, target):
     meta["payload"]["forked_from_id"] = old
     import time
     now = time.time()
-    folder = os.path.join(HOME, ".codex", "sessions", time.strftime("%Y/%m/%d", time.localtime(now)))
+    # The branch goes to the same Codex account (CODEX_HOME) as the chat it comes from.
+    src = info.get("file") or ""
+    codex_home = src.split("/sessions/")[0] if "/sessions/" in src else os.path.join(HOME, ".codex")
+    folder = os.path.join(codex_home, "sessions", time.strftime("%Y/%m/%d", time.localtime(now)))
     os.makedirs(folder, exist_ok=True)
     dest = os.path.join(folder, f"rollout-{time.strftime('%Y-%m-%dT%H-%M-%S', time.localtime(now))}-{new}.jsonl")
     with open(dest, "w", encoding="utf-8") as w:
         w.write(json.dumps(meta, ensure_ascii=False) + "\n")
         for line in lines[1:end]:
             w.write((line.replace(old, new) if old else line) + "\n")
-    out({"sessionId": new, "agent": "codex", "cwd": info.get("cwd") or (meta["payload"].get("cwd")), "file": dest})
+    out({"sessionId": new, "agent": "codex", "cwd": info.get("cwd") or (meta["payload"].get("cwd")), "file": dest, "codexHome": codex_home})
 
 
 def main():

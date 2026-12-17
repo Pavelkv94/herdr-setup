@@ -22,37 +22,40 @@ function shortcut(name) {
   }).join(" ");
 }
 
-// new-menu-plus (clone of new-menu): extra launch variants.
+// new-menu-plus (clone of new-menu): extra launch variants (this Mac's accounts).
 // - Codex: plain Codex is replaced by "approve for me" (the sandbox stays,
 //   approval requests go to Codex's automatic reviewer) and "cti" (`codex -p cti`:
 //   layers ~/.codex/cti.config.toml, the company model provider).
-// - props.space (optional): start the new tab in that space instead of the active
-//   one; agents-pr's "+" next to a space opens the menu this way.
 // - Claude Code is split by account: CT = ~/.claude (work), My = ~/.claude-account2.
 //   CT clears CLAUDE_CONFIG_DIR: setting it, even to ~/.claude, makes Claude look
 //   for a different Keychain login.
+// - On another machine its own logins, the ones there: a single entry each.
+// - props.space (optional): start the new tab in that space instead of the active
+//   one; agents-pr's "+" next to a space opens the menu this way.
 const HOME = home();
 const VARIANTS = {
-  codex: (a) => [
+  codex: (a, remote) => remote ? [{ ...a, run: [...a.run, "--approve-for-me"] }] : [
     { ...a, key: "codex-afm", tag: "approve for me", tone: "working", run: [...a.run, "--approve-for-me"] },
     { ...a, key: "codex-cti", tag: "cti", run: [...a.run, "-p", "cti"] },
   ],
-  claude: (a) => [
+  claude: (a, remote) => remote ? [{ ...a, run: ["env", "-u", "CLAUDE_CONFIG_DIR", ...a.run] }] : [
     { ...a, key: "claude-ct", tag: "CT", run: ["env", "-u", "CLAUDE_CONFIG_DIR", ...a.run] },
     { ...a, key: "claude-my", tag: "My", run: ["env", `CLAUDE_CONFIG_DIR=${HOME}/.claude-account2`, ...a.run] },
   ],
 };
-function targetSpace() {
-  const id = props()?.space;
-  return (id && spaces().find(s => s.id === id)) || spaces().find(s => s.active);
-}
+// The space to start in: the one the opener named (agents-pr's "+" by a space), else the shown one.
+const target = () => (props()?.space && spaces().find(s => s.id === props().space)) || spaces().find(s => s.active);
+// Agents left out of the menu altogether.
+const HIDDEN = new Set(["antigravity"]);
 function withVariants(list) {
-  return list.flatMap(a => (a.installed && VARIANTS[a.key] ? VARIANTS[a.key](a) : [a]));
+  const remote = Boolean(target()?.machine);
+  return list.filter(a => !HIDDEN.has(a.key))
+    .flatMap(a => (a.installed && VARIANTS[a.key] ? VARIANTS[a.key](a, remote) : [a]));
 }
 
 export default class NewMenu extends View {
   init(_props, cx) {
-    const machine = targetSpace()?.machine;
+    const machine = target()?.machine;
     const where = machine ?? "";
     this.agents = shared(KNOWN)?.[where] ?? [];
     this.handle = cx.focus_handle();
@@ -75,9 +78,9 @@ export default class NewMenu extends View {
   }
   render() {
     const t = theme();
-    const space = targetSpace();
+    const space = target();
     const installed = withVariants(this.agents.filter(a => a.installed));
-    const choices = this.failed ? installed : [...installed, ...this.agents.filter(a => !a.installed).slice(0, 2)];
+    const choices = this.failed ? installed : [...installed, ...this.agents.filter(a => !a.installed && !HIDDEN.has(a.key)).slice(0, 2)];
     return v_flex().min_h(0).w_full().h(Math.min(491, 167 + Math.max(1, choices.length + (this.failed ? 1 : 0)) * 31)).bg(t.popover).p(5).text_size(12.8)
       .id("new-menu").track_focus(this.handle)
       .on_key_down((e) => {

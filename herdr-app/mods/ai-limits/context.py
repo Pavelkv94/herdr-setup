@@ -7,7 +7,7 @@ Prints one JSON object: {"agent", "used", "window", "model"} or {"agent": null}.
 Finds the agent process whose environment has HC_TERMINAL_ID=<id>, then reads
 the newest token usage from that session's log:
   Claude Code: <config>/sessions/<pid>.json -> projects/*/<sessionId>.jsonl
-  Codex:       ~/.codex/sessions/**/rollout-*.jsonl with the same cwd, newest
+  Codex:       the main-thread rollout-*.jsonl the codex process holds open
 """
 import glob, json, os, subprocess, sys, time
 
@@ -75,41 +75,88 @@ def claude(tid):
     return None
 
 
-def codex(tid):
-    pids = subprocess.run(["pgrep", "-x", "codex"], capture_output=True, text=True).stdout.split()
-    for pid in pids:
-        env = env_of(pid)
-        if f" HC_TERMINAL_ID={tid} " not in env + " ":
-            continue
-        cwd = subprocess.run(["lsof", "-a", "-p", pid, "-d", "cwd", "-Fn"], capture_output=True, text=True).stdout
-        cwd = next((l[1:] for l in cwd.splitlines() if l.startswith("n")), None)
-        started = subprocess.run(["ps", "-o", "etime=", "-p", pid], capture_output=True, text=True).stdout.strip()
-        # etime: [[dd-]hh:]mm:ss
-        secs, parts = 0, started.replace("-", ":").split(":")
-        for mult, v in zip([1, 60, 3600, 86400], reversed(parts)):
-            secs += mult * int(v or 0)
-        since = time.time() - secs - 60
-        files = [f for f in glob.glob(os.path.join(HOME, ".codex", "sessions", "*", "*", "*", "rollout-*.jsonl")) if os.path.getmtime(f) >= since]
-        for f in sorted(files, key=os.path.getmtime, reverse=True):
-            try:
-                first = json.loads(open(f).readline())
-            except Exception:
-                continue
-            if cwd and (first.get("payload") or {}).get("cwd") != cwd:
-                continue
-            for line in reversed(tail_lines(f)):
-                if '"token_count"' not in line:
-                    continue
+def rollout_meta(path):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            return json.loads(f.readline()).get("payload") or {}
+    except Exception:
+        return {}
+
+
+def is_main_thread(meta):
+    # Codex's own subagents (spawned threads, the guardian) write rollouts of
+    # their own from the same process and cwd; their source is {"subagent": ...}.
+    src = meta.get("source")
+    return not (isinstance(src, dict) and "subagent" in src)
+
+
+def open_rollouts(pid):
+    out = subprocess.run(["lsof", "-p", str(pid), "-Fn"], capture_output=True, text=True).stdout
+    return {l[1:] for l in out.splitlines() if l.startswith("n") and os.path.basename(l).startswith("rollout-") and l.endswith(".jsonl")}
+
+
+def last_turn_model(path, chunk=1 << 20):
+    """The model of the last turn_context, searched from the end of the file in
+    chunks: a long turn can push it far past TAIL."""
+    key = b'"type":"turn_context"'
+    with open(path, "rb") as f:
+        f.seek(0, 2)
+        end = f.tell()
+        while end > 0:
+            start = max(0, end - chunk)
+            f.seek(start)
+            data = f.read(end - start + len(key))
+            i = data.rfind(key)
+            if i >= 0:
+                f.seek(start + data.rfind(b"\n", 0, i) + 1)
                 try:
-                    info = (json.loads(line).get("payload") or {}).get("info") or {}
+                    return (json.loads(f.readline()).get("payload") or {}).get("model") or ""
                 except Exception:
-                    continue
-                last, window = info.get("last_token_usage") or {}, info.get("model_context_window")
-                if last and window:
-                    return {"agent": "codex", "used": last.get("total_tokens") or last.get("input_tokens"), "window": window, "model": ""}
-            return {"agent": "codex", "used": None}
+                    return ""
+            end = start
+    return ""
+
+
+def codex_usage(path):
+    usage, model = None, ""
+    for line in reversed(tail_lines(path)):
+        if usage is None and '"token_count"' in line:
+            try:
+                info = (json.loads(line).get("payload") or {}).get("info") or {}
+            except Exception:
+                info = {}
+            last, window = info.get("last_token_usage") or {}, info.get("model_context_window")
+            if last and window:
+                # The count Codex's /status shows as "used": the last request's total.
+                usage = (last.get("total_tokens") or last.get("input_tokens"), window)
+        elif not model and '"turn_context"' in line:
+            try:
+                d = json.loads(line)
+            except Exception:
+                d = {}
+            if d.get("type") == "turn_context":
+                model = (d.get("payload") or {}).get("model") or ""
+        if usage and model:
+            break
+    if not usage:
         return {"agent": "codex", "used": None}
-    return None
+    if not model:
+        model = last_turn_model(path)
+    return {"agent": "codex", "used": usage[0], "window": usage[1], "model": model}
+
+
+def codex(tid):
+    """The chat of the Codex process in terminal `tid`: the main-thread rollout it
+    holds open (newest, if /new left an older one open too). A chat with no
+    message yet has no rollout: "no messages yet", never a neighbour's chat."""
+    pids = [pid for pid in subprocess.run(["pgrep", "-x", "codex"], capture_output=True, text=True).stdout.split()
+            if has_terminal(pid, tid)]
+    if not pids:
+        return None
+    held = [f for pid in pids for f in open_rollouts(pid) if is_main_thread(rollout_meta(f))]
+    if held:
+        return codex_usage(max(held, key=os.path.getmtime))
+    return {"agent": "codex", "used": None}
 
 
 def main():
