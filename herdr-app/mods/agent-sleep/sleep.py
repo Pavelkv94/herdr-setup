@@ -7,6 +7,7 @@ process goes, the tab stays with a tiny waiter (zzz) in it.
      force / ignore_draft: sleep even with text in its input box; the text is kept as `draft`)
   sleep.py status                                          housekeeping, print the list
   sleep.py wake <terminal>                                 resume the chat in its tab
+  sleep.py meta <terminal> '<json: {tab, named, name}>'     note the tab of an adopted chat
 
 Journal: ~/.local/state/herdr-sleep/sleeping.json
   {"<terminal>": {agent, sessionId, configDir, argv, cwd, title, pid, slept, tab, named, name, unseen}}
@@ -14,9 +15,15 @@ Journal: ~/.local/state/herdr-sleep/sleeping.json
 Status of a record, from what runs in its terminal:
   zzz for it          sleeping
   the agent           woken (by Enter, a tab open, or by hand): forgotten
-  a shell, same pid   the person pressed Ctrl-C in zzz: forgotten
+  a shell, same pid   the person pressed Ctrl-C in zzz: forgotten (same boot only:
+                      pids repeat after a reboot)
   a shell, new pid    a restart (reboot, core loss) replaced zzz: zzz is put back
-  no terminal         the tab was closed: forgotten
+  no terminal         the tab was closed: forgotten, once a core that answers has
+                      lacked it for 10 minutes (after a reboot terminals come back late)
+Adopted: an agent that was running when the Mac restarted (Agent resume marks it
+"lost") is put to sleep here too, so it comes back by itself and wakes when its
+tab opens, instead of all of them starting at once. Every record dropped goes to
+forgotten.jsonl beside the journal.
 Session lookup and resume commands are Agent resume's (mods/agent-resume/resume.py).
 """
 import json, os, re, shlex, signal, subprocess, sys, time
@@ -172,7 +179,7 @@ def do_sleep(addr, meta):
     pid = fg(t).get("pid")
     if not pid or pid == t.get("pid"):
         return {"skip": "the agent isn't its own process", "why": "process"}
-    rec = {"agent": agent, **s, "title": title, "pid": t.get("pid"), "slept": int(time.time() * 1000),
+    rec = {"agent": agent, **s, "title": title, "pid": t.get("pid"), "boot": resume.BOOT, "slept": int(time.time() * 1000),
            "tab": meta.get("tab"), "named": bool(meta.get("named")), "name": meta.get("name"),
            "unseen": st.get("state") == "done", "draft": text or None}
     rec["mb"] = mb = tree_mb(pid)
@@ -209,8 +216,31 @@ def live_terminals():
         return None
 
 
+def adopt(j):
+    """Chats Agent resume found lost after a restart, taken in as sleeping ones (pid -1:
+    the loop below then starts zzz in the fresh shell). The tab is noted later (meta)."""
+    try:
+        lost = json.load(open(resume.JOURNAL))
+    except Exception:
+        return
+    now = int(time.time() * 1000)
+    for addr, r in lost.items():
+        if not r.get("lost") or addr in j or not r.get("sessionId") or r.get("missing"):
+            continue
+        j[addr] = {"agent": r["agent"], "sessionId": r["sessionId"], "configDir": r.get("configDir"),
+                   "cwd": r.get("cwd"), "argv": r.get("argv") or [],
+                   "title": r.get("title") or ("Claude Code" if r["agent"] == "claude" else "Codex"),
+                   "pid": -1, "slept": now, "tab": None, "named": False, "name": None,
+                   "unseen": False, "draft": None, "adopted": True}
+
+
+def drop(j, addr, why):
+    resume.forget(JOURNAL, addr, j.pop(addr), why)
+
+
 def status():
     j = load()
+    adopt(j)
     sleeping, ended = [], []
     live = None
     for addr, rec in list(j.items()):
@@ -229,14 +259,15 @@ def status():
                 sleeping.append({"terminal": addr, **rec})
                 continue
             ended.append({"terminal": addr, **rec, "why": "closed"})
-            j.pop(addr)
+            drop(j, addr, "closed")
             continue
         rec.pop("missing", None)
         if is_zzz(t, addr):
+            rec["pid"], rec["boot"] = t.get("pid"), resume.BOOT
             sleeping.append({"terminal": addr, **rec})
-        elif at_shell(t) and t.get("pid") == rec.get("pid"):
+        elif at_shell(t) and t.get("pid") == rec.get("pid") and rec.get("boot") == resume.BOOT:
             ended.append({"terminal": addr, **rec, "why": "cancelled"})
-            j.pop(addr)
+            drop(j, addr, "cancelled")
         elif at_shell(t):
             # A restart left a fresh shell where zzz was: put the waiter back.
             try:
@@ -249,9 +280,19 @@ def status():
             ended.append({"terminal": addr, **rec, "why": "woken"})
             j.pop(addr)
     save(j)
-    keep = ("terminal", "agent", "title", "slept", "tab", "named", "name", "unseen", "configDir", "cwd", "mb", "draft")
+    keep = ("terminal", "agent", "title", "slept", "tab", "named", "name", "unseen", "configDir", "cwd", "mb", "draft", "adopted")
     return {"sleeping": [{k: r.get(k) for k in keep} for r in sleeping],
             "ended": [{k: r.get(k) for k in keep + ("why",)} for r in ended]}
+
+
+def meta(addr, m):
+    j = load()
+    rec = j.get(addr)
+    if not rec:
+        return {"skip": "not sleeping"}
+    rec.update({"tab": m.get("tab"), "named": bool(m.get("named")), "name": m.get("name")})
+    save(j)
+    return {"ok": addr}
 
 
 def wake(addr):
@@ -280,6 +321,8 @@ if __name__ == "__main__":
             res = wake(args[0])
         elif cmd == "status":
             res = status()
+        elif cmd == "meta":
+            res = meta(args[0], json.loads(args[1]))
         else:
             res = {"error": f"unknown command {cmd}"}
     except Exception as e:

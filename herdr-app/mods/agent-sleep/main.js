@@ -26,6 +26,9 @@ const RETRY_MS = 10 * 60_000; // after a "not now" (busy, draft), ask again this
 const APPS = new Set(["claude-code", "codex"]);
 const ZZ = "💤 ";
 
+// 1 чат, 2 чата, 5 чатов.
+const chats = (n) => (n % 10 === 1 && n % 100 !== 11 ? "чат" : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? "чата" : "чатов");
+
 export default class AgentSleep extends View {
   init(_props, cx) {
     this.sleeping = [];
@@ -76,7 +79,29 @@ export default class AgentSleep extends View {
       notify({ title: `${r.title}: в поле ввода было`, body: `«${text.length > 90 ? text.slice(0, 90) + "…" : text}» — если это был твой черновик, он вот. Подсказку Claude можно не замечать.`,
         level: "info", timeout: 8000 });
     }
+    this.adopted(st.sleeping, cx);
     this.publish(st.sleeping, cx);
+  }
+
+  // Chats that were running when the Mac restarted, taken in asleep by sleep.py: their tab gets
+  // 💤 like any sleeping one, and its name is noted so waking gives it back.
+  adopted(list, cx) {
+    const fresh = list.filter((r) => r.adopted && !r.tab && !this.waking.has(r.terminal));
+    const placed = [];
+    for (const r of fresh) {
+      const id = panes().find((p) => p.terminal === r.terminal)?.tab;
+      const tab = id && this.tabInfo(id);
+      if (!tab) continue; // the window hasn't got its pane yet: next tick
+      const meta = { tab: id, named: Boolean(tab.named), name: tab.name ?? null };
+      r.tab = id;
+      if (!String(tab.name ?? "").startsWith(ZZ.trim())) run("tab.rename", { id, name: ZZ + (meta.named ? meta.name : r.title) });
+      placed.push(r.title);
+      this.call(["meta", r.terminal, JSON.stringify(meta)]).catch((e) => console.log(`agent-sleep: ${e.message}`));
+    }
+    if (placed.length)
+      notify({ title: `После перезапуска вернул ${placed.length} ${chats(placed.length)}`,
+        body: `Они спят (💤) и проснутся, когда откроешь вкладку: ${placed.slice(0, 4).join(", ")}${placed.length > 4 ? "…" : ""}`,
+        level: "success", timeout: 8000 });
   }
 
   publish(list, cx) {

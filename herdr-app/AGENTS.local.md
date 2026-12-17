@@ -19,6 +19,13 @@ Active layout: `layouts/main-limits.json`. Own mods (not shipped by Herdr):
   Codex ones (no suggestions there: it's a draft). The text is kept in the journal (`draft`) and
   shown in a toast when the chat wakes.
 - `agent-resume` — resumes agent sessions after a restart.
+  After a reboot both journals keep their records (a terminal missing from a core that
+  answers goes only after 10 min; "the person quit / pressed Ctrl-C" needs the same pid
+  *and* the same boot, `kern.boottime`). Agents that were running come back asleep on
+  their own: sleep.py adopts resume.py's lost records (zzz, 💤 tab, one toast), and the
+  focused tab wakes at once; the Resume card only shows what wasn't adopted.
+  Every dropped record is appended to `forgotten.jsonl` in `~/.local/state/herdr-resume/`
+  or `herdr-sleep/` (session id, cwd, title) to bring a chat back by hand.
 - `agents-pr` — agent list grouped by space, with PRs, sleeping agents,
   plain terminals and agents' memory use (`mem.py`).
   Right-click a row (menu: `tab-list`, mode "agent"): "Open beside" moves the session

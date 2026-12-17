@@ -10,9 +10,15 @@ Journal: ~/.local/state/herdr-resume/journal.json
   {"<terminal>": {agent, sessionId, configDir, argv, title, where, cwd, pid, seen, lost}}
 
 A terminal whose agent is gone while its root process (pid) is the one we saw
-running the agent: the person quit the agent, so it's forgotten. A different
-pid means the core replaced a lost program with a shell: that one is "lost"
-and offered back. Session lookup is the Tasks panel's (mods/tasks/work.py).
+running the agent, in the same boot: the person quit the agent, so it's
+forgotten. A different pid, or another boot, means the core replaced a lost
+program with a shell: that one is "lost". Agent sleep (agent-sleep/sleep.py)
+adopts lost chats as sleeping ones (back on their own, woken by opening the
+tab); one it holds is dropped here, and the card offers only what's left.
+A terminal missing from a core that answers is forgotten only after 10 minutes
+(right after a reboot the core brings terminals back one by one). Every record
+dropped is appended to forgotten.jsonl beside the journal, to find a chat again.
+Session lookup is the Tasks panel's (mods/tasks/work.py).
 """
 import json, os, shlex, subprocess, sys, time
 
@@ -23,6 +29,38 @@ HOME = os.path.expanduser("~")
 JOURNAL = os.path.join(HOME, ".local", "state", "herdr-resume", "journal.json")
 AGENTS = {"claude-code": "claude", "codex": "codex"}
 SHELLS = ("zsh", "bash", "fish", "sh", "-zsh", "-bash")
+SLEEPING = os.path.join(HOME, ".local", "state", "herdr-sleep", "sleeping.json")
+GONE_GRACE_MS = 10 * 60_000
+FORGOTTEN_KEEP = 2000  # lines kept in a forgotten.jsonl
+
+
+def boot_time():
+    """When this Mac started (s): pids repeat across reboots, boots don't."""
+    try:
+        out = subprocess.run(["sysctl", "-n", "kern.boottime"], capture_output=True, text=True, timeout=5).stdout
+        return int(out.split("sec =")[1].split(",")[0])
+    except Exception:
+        return None
+
+
+BOOT = boot_time()
+
+
+def forget(journal, addr, rec, why):
+    """Keep a dropped record in forgotten.jsonl next to the journal: the chat can be found again."""
+    path = os.path.join(os.path.dirname(journal), "forgotten.jsonl")
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "a") as f:
+            f.write(json.dumps({"at": int(time.time() * 1000), "terminal": addr, "why": why, **rec}, ensure_ascii=False) + "\n")
+        with open(path) as f:
+            lines = f.readlines()
+        if len(lines) > FORGOTTEN_KEEP * 1.25:
+            with open(path + ".tmp", "w") as f:
+                f.writelines(lines[-FORGOTTEN_KEEP:])
+            os.replace(path + ".tmp", path)
+    except Exception:
+        pass
 
 
 def hc(*args):
@@ -130,18 +168,30 @@ def snapshot():
                 title = rec.get("title") if fresh else (claude_title(s.pop("file", None)) if agent == "claude" else None)
                 s.pop("file", None)
                 j[addr] = {"agent": agent, **s, "title": title, "titled": rec.get("titled") if fresh else now,
-                           "where": t.get("where"), "pid": pid, "seen": now, "lost": False}
+                           "where": t.get("where"), "pid": pid, "boot": BOOT, "seen": now, "lost": False}
             # else: an agent runs but its session isn't found right now; keep what we had
         elif rec:
-            if rec.get("pid") == pid and not rec.get("lost"):
-                j.pop(addr)  # the person quit the agent; the shell is the same process
+            if rec.get("pid") == pid and rec.get("boot") == BOOT and not rec.get("lost"):
+                forget(JOURNAL, addr, j.pop(addr), "quit")  # the person quit the agent; same shell, same boot
             else:
                 rec["lost"] = True
+    try:
+        asleep = json.load(open(SLEEPING))
+    except Exception:
+        asleep = {}
     for addr in list(j):
+        rec = j[addr]
         if addr not in seen:
-            j.pop(addr)  # the terminal was closed
-        elif j[addr].get("lost") and j[addr]["agent"] == "claude" and claude_live(j[addr]["sessionId"]):
-            j.pop(addr)  # already resumed somewhere else
+            # Missing: closed, or not back yet after a reboot. Forget it only after a while.
+            rec.setdefault("missing", now)
+            if now - rec["missing"] >= GONE_GRACE_MS:
+                forget(JOURNAL, addr, j.pop(addr), "closed")
+            continue
+        rec.pop("missing", None)
+        if rec.get("lost") and (asleep.get(addr) or {}).get("sessionId") == rec.get("sessionId"):
+            j.pop(addr)  # agent sleep holds it now: it wakes when its tab opens
+        elif rec.get("lost") and rec["agent"] == "claude" and claude_live(rec["sessionId"]):
+            forget(JOURNAL, addr, j.pop(addr), "resumed elsewhere")
     save(j)
     pending = [{"terminal": a, **{k: r.get(k) for k in ("agent", "sessionId", "title", "where", "configDir", "seen")}}
                for a, r in j.items() if r.get("lost")]
