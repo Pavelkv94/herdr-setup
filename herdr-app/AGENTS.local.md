@@ -20,6 +20,11 @@ Active layout: `layouts/main-limits.json`. Own mods (not shipped by Herdr):
   place:right` once the pane is gone; done by agents-pr via shared `agents-pr.move`, since
   keep right after park in one go fails); "Move to own tab" moves it back out;
   "Put to sleep" asks agent-sleep via shared `agent-sleep.request`.
+- `pane-plus` — the pane header in main-limits and main-neon (clone of Herdr's `pane`).
+  Its close button on a session opened beside (label `beside=1`, set by agents-pr) doesn't
+  end it: the session goes back to a tab of its own (agents-pr, `agents-pr.move` with
+  `stay`), you stay on your tab. In main-neon only: cyan wash on the focused pane, scanner
+  glint while working, pulsing "Needs you"; under main-limits it looks like Herdr's own.
 - `ai-limits` — bottom bar with Claude / Codex CT+My / Antigravity / ElevenLabs limits,
   wraps to more rows on narrow windows; subscription renewal in tooltips.
 - `sys-stats` — at the right end of the bottom status bar (layout row `status-row`:
@@ -40,9 +45,8 @@ Active layout: `layouts/main-limits.json`. Own mods (not shipped by Herdr):
 
 Neon look (an experiment kept apart): `layouts/main-neon.json` is a copy of
 `main-limits` with window blur, a translucent blue-violet gradient, its own theme
-`themes/main-neon.json`, veiled inactive panes, and two mods used only there:
-`pane-neon` (pane header clone: cyan wash on the focused pane, scanner glint while
-working, pulsing "Needs you"), and `toast-neon` (notifications slide in, level stripe,
+`themes/main-neon.json`, veiled inactive panes, and a mod used only there:
+`toast-neon` (notifications slide in, level stripe,
 one glint). Own mods
 add effects only while `shared("layout") === "main-neon"`: `agents-pr` (pulse,
 flash on done; no glint on rows: that stays in the pane header), `ai-limits` (bars spring, pulse at ≥90%),

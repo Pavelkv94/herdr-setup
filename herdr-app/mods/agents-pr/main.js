@@ -2,7 +2,14 @@
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
-import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout, exec, appHome } from "herdr";
+import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout, exec, appHome, home } from "herdr";
+
+// `hc label <terminal> <k=v>` (`k=` removes it), with hc from the PATH or ~/.local/bin.
+const hcLabel = (terminal, kv) => {
+  const args = ["label", terminal, kv];
+  const local = () => exec(`${home()}/.local/bin/hc`, args).catch(() => {});
+  exec("hc", args).then((r) => (r.code === 0 ? r : local()), local);
+};
 
 // Neon layout only (main-neon): "Needs you" pulses, and a row flashes once when its agent
 // finishes. All native, and only while it lasts.
@@ -658,9 +665,12 @@ export default class Agents extends View {
     return open ? [head, ...list.map((x) => this.termRow(t, x, true))] : [head];
   }
 
-  // A session moved by its row's menu (mods/tab-list): shared("agents-pr.move") = { terminal,
-  // place: "right" (beside the pane `under`) | "tab", under?, at }. Park takes its pane away (it
-  // keeps running); keep, once that pane is gone, gives it a new one. Taken once, if under 10 s old.
+  // A session moved by its row's menu (mods/tab-list) or a beside pane's close button
+  // (mods/pane-plus): shared("agents-pr.move") = { terminal, place: "right" (beside the pane
+  // `under`) | "tab", under?, stay?, at }. Park takes its pane away (it keeps running); keep, once
+  // that pane is gone, gives it a new one. A session put beside gets the label `beside=1` (its
+  // close button then sends it back), one sent to a tab loses it. `stay`: keep can't help showing
+  // the new tab, so the tab it left, and a pane there, are shown again. Taken once, under 10 s old.
   moveSession(cx) {
     const req = shared("agents-pr.move");
     if (!req || props()?.sortMenu || this.moving === req.at) return;
@@ -669,11 +679,20 @@ export default class Agents extends View {
       await cx.sleep(0);
       if (shared("agents-pr.move")?.at !== req.at) return;
       setShared("agents-pr.move", null);
-      if (Date.now() - req.at > 10_000 || !panes().some((p) => p.terminal === req.terminal)) return;
+      const own = panes().find((p) => p.terminal === req.terminal);
+      if (Date.now() - req.at > 10_000 || !own) return;
+      const toTab = req.place === "tab";
+      const back = toTab && req.stay ? panes().find((p) => p.tab === own.tab && p.pane !== own.pane) : null;
       run("terminal.park", { terminal: req.terminal });
       for (let i = 0; i < 60 && panes().some((p) => p.terminal === req.terminal); i++) await cx.sleep(50);
       if (req.under && panes().some((p) => p.pane === req.under)) run("pane.focus", { pane: req.under });
-      run("terminal.keep", { terminal: req.terminal, place: req.place === "tab" ? "tab" : "right" });
+      run("terminal.keep", { terminal: req.terminal, place: toTab ? "tab" : "right" });
+      hcLabel(req.terminal, toTab ? "beside=" : "beside=1");
+      if (back) {
+        for (let i = 0; i < 60 && !panes().some((p) => p.terminal === req.terminal); i++) await cx.sleep(50);
+        run("tab.select", { id: back.tab });
+        run("pane.focus", { pane: back.pane });
+      }
     });
   }
 

@@ -1,15 +1,21 @@
-// Neon (main-neon): Herdr's `pane` header (0.1.21, Apache-2.0), cloned and restyled. The focused
-// pane's header has a cyan wash from the left; while its agent works, a glint sweeps back and forth along the
-// bottom edge; when it needs you, the badge pulses. All native: nothing runs while idle.
+// pane-plus: Herdr's `pane` header (0.1.21, Apache-2.0), cloned. Used by main-limits and main-neon.
+// - The close button of a session opened beside another (the Agents list's "Open beside" labels
+//   it `beside=1`) doesn't end it: the session goes back to a tab of its own and keeps running,
+//   and you stay where you are (agents-pr does the move, shared "agents-pr.move").
+// - In main-neon only: the focused pane's header has a cyan wash from the left; while its agent
+//   works, a glint sweeps back and forth along the bottom edge; "Needs you" pulses. All native:
+//   nothing runs while idle. Under main-limits it looks like Herdr's own.
 // A pane's header, for layouts that frame their panes:
-//   { "tab": "active", "pane": { "header": { "content": { "mod": "pane-neon" } } } }
+//   { "tab": "active", "pane": { "header": { "content": { "mod": "pane-plus" } } } }
 // Shows the program's icon (the app's program table), the agent's name or
 // the terminal's title, the folder, and the agent's status; buttons split, zoom and close
 // this pane. Props from the app: { pane, terminal }. Click: focus the pane.
 
 import { View, div, svg, image, PathBuilder, Background } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { panes, props, run, theme, home, layout, focused } from "herdr";
+import { panes, props, run, theme, home, layout, focused, shared, setShared, terminals } from "herdr";
+
+const neon = () => shared("layout") === "main-neon";
 
 const GLINT = 120;
 const RECT = () => PathBuilder.fill().move_to("0%", "0%").line_to("100%", "0%").line_to("100%", "100%").line_to("0%", "100%").close().build();
@@ -61,7 +67,15 @@ export default class Pane extends View {
         cx.stop_propagation();
         run(command, args);
       })
-      .child(svg(`mods/pane-neon/${icon}.svg`).size(14));
+      .child(svg(`mods/pane-plus/${icon}.svg`).size(14));
+  }
+
+  // A header button with its own action (and a tooltip).
+  action(t, id, icon, tip, act) {
+    return div().id(id).p(3).rounded(4).text_color(t.dim).tooltip(tip)
+      .hover((s) => s.bg(t.hover).text_color(t.foreground))
+      .on_click((_e, cx) => { cx.stop_propagation(); act(); })
+      .child(svg(`mods/pane-plus/${icon}.svg`).size(14));
   }
 
   render(cx) {
@@ -73,8 +87,12 @@ export default class Pane extends View {
     const st = p.status;
     const pane = p.pane;
     const bottom = paneFrame(layout())?.header?.position === "bottom";
-    const active = focused()?.pane === pane;
-    const working = st === "working" && this.width > 0;
+    const fx = neon();
+    const active = fx && focused()?.pane === pane;
+    const working = fx && st === "working" && this.width > 0;
+    // Opened beside, in a tab with other panes: closing hands it back to a tab of its own.
+    const beside = Boolean(p.terminal) && terminals().find((x) => x.address === p.terminal)?.labels?.beside === "1"
+      && panes().filter((x) => x.tab === p.tab).length > 1;
     return h_flex()
       .id(`pane-head-${pane}`)
       .relative()
@@ -103,12 +121,15 @@ export default class Pane extends View {
       .child(div().flex_1().truncate().text_color(t.dim).child(folder(p.cwd)))
       .when(st === "working", el => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
       .when(st === "blocked", el => el.child(div().id(`ph-need-${pane}`).flex_none().px(6).h(18).flex().items_center().rounded(5).bg(t.blocked + "26").text_size(10.5).font_semibold().text_color(t.blocked)
-        .loop("opacity", { from: 0.45, to: 1, period: 900 }).child("Needs you")))
+        .when(fx, el => el.loop("opacity", { from: 0.45, to: 1, period: 900 })).child("Needs you")))
       .when(st === "done", el => el.child(div().size(7).flex_none().rounded(4).bg(t.done)))
       .when(this.hovered, el => el
         .child(this.button(t, `ph-r-${pane}`, "split-right", "pane.split", { direction: "right", pane }))
         .child(this.button(t, `ph-d-${pane}`, "split-down", "pane.split", { direction: "down", pane }))
         .child(this.button(t, `ph-z-${pane}`, p.zoomed ? "unzoom" : "zoom", "pane.zoom", { pane }))
-        .child(this.button(t, `ph-x-${pane}`, "close", "pane.close", { pane })));
+        .child(beside
+          ? this.action(t, `ph-x-${pane}`, "close", "Close here (the session goes back to its own tab)",
+              () => setShared("agents-pr.move", { terminal: p.terminal, place: "tab", stay: true, at: Date.now() }))
+          : this.button(t, `ph-x-${pane}`, "close", "pane.close", { pane })));
   }
 }
