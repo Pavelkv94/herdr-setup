@@ -10,6 +10,9 @@
 // Sleeping chats are published as shared("agent-sleep.list") for the Agents list.
 // shared("agent-sleep.request") = { terminal, at }: put that chat to sleep now (the Agents
 // list's right-click menu, mods/tab-list, leaves it; taken once, if under 10 s old).
+// Put to sleep by hand and refused, it says why. Text in the input box may be a draft or Claude
+// Code's grey prompt suggestion (the screen text can't tell): the toast shows it, and a click on
+// it (command agent-sleep.sleep-forced, target in shared("agent-sleep.force")) sleeps it anyway.
 
 import { View, div } from "gpui-kit";
 import { exec, agents, focused, panes, spaces, run, notify, checking, appHome, shared, setShared, nextCommand } from "herdr";
@@ -40,6 +43,11 @@ export default class AgentSleep extends View {
         if (c === "sleep-idle") this.tick(cx, true);
         else if (c === "sleep-this") this.sleepThis(cx);
         else if (c === "wake-all") this.wakeAll(cx);
+        else if (c === "sleep-forced") {
+          const f = this.forced;
+          this.forced = null;
+          if (f && Date.now() - f.at < 120_000) this.sleepAgent(agents().find((x) => x.address === f.terminal), cx, true);
+        }
       }
     });
   }
@@ -115,7 +123,7 @@ export default class AgentSleep extends View {
       const slept = [];
       for (const a of force ? list : list.slice(0, PER_TICK)) {
         const r = await this.sleepOne(a, cx);
-        if (r) slept.push(r);
+        if (r && !r.skip) slept.push(r);
       }
       if (force) {
         const mb = slept.reduce((s, r) => s + (r.mb ?? 0), 0);
@@ -126,14 +134,16 @@ export default class AgentSleep extends View {
     });
   }
 
-  async sleepOne(a, cx) {
+  // The record of a chat put to sleep, or { skip, why, ... } when it wasn't (sleep.py), or null
+  // on an error. `force`: even with text in its input box.
+  async sleepOne(a, cx, force = false) {
     const tab = this.tabInfo(a.tab);
-    const meta = { tab: a.tab, named: Boolean(tab?.named), name: tab?.name ?? null, title: a.title };
+    const meta = { tab: a.tab, named: Boolean(tab?.named), name: tab?.name ?? null, title: a.title, ...(force ? { force: true } : {}) };
     try {
       const r = await this.call(["sleep", a.address, JSON.stringify(meta)]);
       if (r.skip) {
         this.skip.set(a.address, Date.now() + RETRY_MS);
-        return null;
+        return r;
       }
       run("tab.rename", { id: a.tab, name: ZZ + (meta.named ? meta.name : r.title) });
       const st = await this.call(["status"]);
@@ -152,7 +162,7 @@ export default class AgentSleep extends View {
   }
 
   // By hand: this agent, now (sleep.py still refuses one that is busy or has unsent text).
-  sleepAgent(a, cx) {
+  sleepAgent(a, cx, force = false) {
     if (!a || !APPS.has(a.app ?? a.program?.key) || a.address.includes("/")) {
       notify({ title: "Здесь нет агента Claude Code или Codex", level: "info", timeout: 3000 });
       return;
@@ -160,13 +170,33 @@ export default class AgentSleep extends View {
     // A tab shown now would wake at once: it stays asleep until you've left it once.
     if (a.tab === focused()?.tab) this.noWake = a.tab;
     cx.spawn(async (cx) => {
-      const r = await this.sleepOne(a, cx);
-      if (r) notify({ title: `Уснул: ${r.title}`, body: `Освобождено ~${r.mb} MB`, level: "success", timeout: 3000 });
-      else if (this.skip.has(a.address)) {
-        this.skip.delete(a.address);
-        notify({ title: "Сейчас его не усыпить", body: "Он работает, ждёт ответа, у него есть фоновые задачи или недописанный текст.", level: "info", timeout: 5000 });
-      }
+      const r = await this.sleepOne(a, cx, force);
+      if (!r) return; // an error: sleepOne said so
+      if (!r.skip) return notify({ title: `Уснул: ${r.title}`, body: `Освобождено ~${r.mb} MB`, level: "success", timeout: 3000 });
+      this.skip.delete(a.address); // by hand: no waiting before the next try
+      this.refused(a, r);
     });
+  }
+
+  // Why a chat put to sleep by hand wasn't, in words.
+  refused(a, r) {
+    const name = a.title || a.address;
+    if (r.why === "draft") {
+      this.forced = { terminal: a.address, at: Date.now() };
+      const text = String(r.draft ?? "");
+      return notify({ title: "В поле ввода есть текст — не усыпил",
+        body: `«${text.length > 70 ? text.slice(0, 70) + "…" : text}». Если это серая подсказка Claude, а не твой черновик, нажми сюда: усыплю всё равно.`,
+        level: "warning", timeout: 15000, action: { name: "agent-sleep.sleep-forced" } });
+    }
+    const say = {
+      state: r.state === "working" ? "Он сейчас работает." : r.state === "blocked" ? "Он ждёт твоего ответа." : `Он сейчас в состоянии «${r.state}».`,
+      running: `Ещё работают его процессы: ${(r.running ?? []).join(", ")}. Они бы остановились вместе с ним.`,
+      nochat: "В этом чате ещё ничего не было: сохранять нечего. Его можно просто закрыть.",
+      process: "Агент запущен не отдельным процессом: его нельзя остановить, не закрыв терминал.",
+      app: "Усыплять умею только Claude Code и Codex.",
+      gone: "Этого терминала уже нет.",
+    }[r.why] ?? r.skip;
+    notify({ title: `Не усыпил: ${name}`, body: say, level: "info", timeout: 6000 });
   }
 
   wake(r, cx) {

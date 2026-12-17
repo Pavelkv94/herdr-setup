@@ -2,7 +2,9 @@
 """Puts idle agents to sleep and wakes them: the chat stays on disk, the
 process goes, the tab stays with a tiny waiter (zzz) in it.
 
-  sleep.py sleep <terminal> '<json: {tab, named, name}>'   stop the agent, leave zzz
+  sleep.py sleep <terminal> '<json: {tab, named, name, force?}>'   stop the agent, leave zzz
+    (a skip says why: {skip, why: state|draft|running|nochat|process|app|gone, ...};
+     force: sleep even with text in its input box)
   sleep.py status                                          housekeeping, print the list
   sleep.py wake <terminal>                                 resume the chat in its tab
 
@@ -145,26 +147,29 @@ def at_shell(t):
 def do_sleep(addr, meta):
     t = get(addr)
     if not t:
-        return {"skip": "no such terminal"}
+        return {"skip": "no such terminal", "why": "gone"}
     st = t.get("status") or {}
     agent = AGENTS.get(st.get("app"))
     if not agent:
-        return {"skip": "not Claude Code or Codex"}
+        return {"skip": "not Claude Code or Codex", "why": "app"}
     if st.get("state") not in ("idle", "done"):
-        return {"skip": f"it is {st.get('state')}"}
-    if draft(addr):
-        return {"skip": "unsent text in its input"}
+        return {"skip": f"it is {st.get('state')}", "why": "state", "state": st.get("state")}
+    # Text in the input box may be the person's draft, or Claude Code's grey prompt suggestion:
+    # the screen text can't tell. `force` (they saw the text and said sleep anyway) skips this.
+    text = None if meta.get("force") else draft(addr)
+    if text:
+        return {"skip": "unsent text in its input", "why": "draft", "draft": text}
     left = busy(addr)
     if left:
-        return {"skip": "still running: " + ", ".join(left[:3])}
+        return {"skip": "still running: " + ", ".join(left[:3]), "why": "running", "running": left[:3]}
     s = resume.session_of(addr, agent)
     if not s:
-        return {"skip": "its chat wasn't found"}
+        return {"skip": "its chat wasn't found", "why": "nochat"}
     title = resume.claude_title(s.pop("file", None)) if agent == "claude" else None
     title = title or meta.get("title") or ("Claude Code" if agent == "claude" else "Codex")
     pid = fg(t).get("pid")
     if not pid or pid == t.get("pid"):
-        return {"skip": "the agent isn't its own process"}
+        return {"skip": "the agent isn't its own process", "why": "process"}
     rec = {"agent": agent, **s, "title": title, "pid": t.get("pid"), "slept": int(time.time() * 1000),
            "tab": meta.get("tab"), "named": bool(meta.get("named")), "name": meta.get("name"),
            "unseen": st.get("state") == "done"}
