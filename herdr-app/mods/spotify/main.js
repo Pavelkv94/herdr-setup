@@ -110,43 +110,55 @@ export default class Spotify extends View {
 
   // Reads Spotify's state. `force`: even while another read runs (after a click, a broadcast):
   // the newer read wins, the older one's answer is dropped.
+  // At most two reads at once: a burst of broadcasts while AppleScript is slow folds into one
+  // more read when one ends, instead of piling up host tasks.
   refresh(cx, force = false) {
     if (this.busy && !force) return;
+    if ((this.reads ?? 0) >= 2) { this.again = true; return; }
     const seq = ++this.seq;
     this.busy = true;
+    this.reads = (this.reads ?? 0) + 1;
     cx.spawn(async (cx) => {
-      let next;
-      try {
-        // AppleScript can't even compile the state script without Spotify's
-        // dictionary, so ask the process list first.
-        if ((await exec("pgrep", ["-x", "Spotify"], { timeout: 5000 })).code !== 0) {
-          next = { state: "closed" };
-        } else {
-          const r = await exec("osascript", ["-e", STATE_SCRIPT], { timeout: 5000 });
-          if (r.code !== 0) {
-            const denied = /-1743|not authori[sz]ed/i.test(r.stderr);
-            next = { state: denied ? "denied" : "error", error: r.stderr.trim() };
-          } else {
-            next = parse(r.stdout.trim());
-            if (next.art && next.art !== this.coverUrl && seq === this.seq) await this.fetchCover(next.art);
-          }
-        }
-      } catch (e) {
-        next = { state: "error", error: String(e?.message ?? e) };
+      try { await this.read(cx, seq); }
+      finally {
+        this.reads--;
+        if (this.again) { this.again = false; this.refresh(cx, true); }
       }
-      if (seq !== this.seq) return; // a newer read was started: this answer is stale
-      if (Date.now() < this.volHold && this.s?.volume != null && next.volume != null) next.volume = this.s.volume;
-      const hold = this.stateHold;
-      if (hold && Date.now() < hold.until && this.s?.position != null && next.id === this.s.id
-          && (next.state === "playing" || next.state === "paused") && next.state !== hold.state) {
-        // Still the old state: keep what the click showed, where the click left it.
-        next.state = hold.state; next.position = this.s.position; next.at = this.s.at;
-      }
-      this.s = next;
-      this.lastPoll = Date.now();
-      this.busy = false;
-      cx.notify();
     });
+  }
+
+  async read(cx, seq) {
+    let next;
+    try {
+      // AppleScript can't even compile the state script without Spotify's
+      // dictionary, so ask the process list first.
+      if ((await exec("pgrep", ["-x", "Spotify"], { timeout: 5000 })).code !== 0) {
+        next = { state: "closed" };
+      } else {
+        const r = await exec("osascript", ["-e", STATE_SCRIPT], { timeout: 5000 });
+        if (r.code !== 0) {
+          const denied = /-1743|not authori[sz]ed/i.test(r.stderr);
+          next = { state: denied ? "denied" : "error", error: r.stderr.trim() };
+        } else {
+          next = parse(r.stdout.trim());
+          if (next.art && next.art !== this.coverUrl && seq === this.seq) await this.fetchCover(next.art);
+        }
+      }
+    } catch (e) {
+      next = { state: "error", error: String(e?.message ?? e) };
+    }
+    if (seq !== this.seq) return; // a newer read was started: this answer is stale
+    if (Date.now() < this.volHold && this.s?.volume != null && next.volume != null) next.volume = this.s.volume;
+    const hold = this.stateHold;
+    if (hold && Date.now() < hold.until && this.s?.position != null && next.id === this.s.id
+        && (next.state === "playing" || next.state === "paused") && next.state !== hold.state) {
+      // Still the old state: keep what the click showed, where the click left it.
+      next.state = hold.state; next.position = this.s.position; next.at = this.s.at;
+    }
+    this.s = next;
+    this.lastPoll = Date.now();
+    this.busy = false;
+    cx.notify();
   }
 
   async fetchCover(url) {

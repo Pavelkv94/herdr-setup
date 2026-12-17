@@ -214,10 +214,13 @@ export default class Files extends View {
 
   // Re-read the open Markdown file so an agent's writes show up live.
   followDisk(cx) {
-    if (!this.isMd() || this.dirty || this.saving || this.conflict || this.text == null) return;
+    // One read at a time: on a slow or unreachable machine, a read every 1.5 s would
+    // pile up host tasks until no mod can start one.
+    if (this.following || !this.isMd() || this.dirty || this.saving || this.conflict || this.text == null) return;
     const path = this.file, full = `${this.root}/${path}`, on = this.on;
+    this.following = true;
     cx.spawn(async cx => {
-      const text = await readTextFile(full, { on }).catch(() => null);
+      const text = await readTextFile(full, { on }).catch(() => null).finally(() => { this.following = false; });
       if (text == null || this.file !== path || this.dirty || text === this.text) return;
       this.text = text;
       this.code?.set_value(text);
@@ -327,13 +330,22 @@ export default class Files extends View {
 
   // ---------- Loading ----------
 
+  // One watch per shown folder. The previous one is cancelled: a watch left waiting on a
+  // folder no longer shown holds a host task, and they add up until mods can't start any.
   watch(root, cx) {
-    if (this.on || this.watched === root) return;
-    this.watched = root;
     const context = this.context;
+    if (this.on || context.watch?.root === root) return;
+    context.watch?.pending?.cancel();
+    const watch = { root };
+    context.watch = watch;
     cx.spawn(async cx => {
-      try { while (this.context === context) { await watchFolder(root); if (this.current(context)) this.refresh(cx); } }
-      catch { if (this.context === context) this.watched = null; }
+      try {
+        while (this.context === context && context.watch === watch) {
+          watch.pending = watchFolder(root);
+          const paths = await watch.pending;
+          if (paths.length && context.watch === watch && this.current(context)) this.refresh(cx);
+        }
+      } catch { if (context.watch === watch) context.watch = null; }
     });
   }
 
@@ -354,10 +366,13 @@ export default class Files extends View {
   refresh(cx, force = false) {
     const { cwd, on } = location(), next = key();
     if (next !== this.context?.key) {
-      if (this.context) this.saved.set(this.context.key, { folders: this.folders, file: this.file });
+      if (this.context) {
+        this.saved.set(this.context.key, { folders: this.folders, file: this.file });
+        this.context.watch?.pending?.cancel();
+      }
       const saved = this.saved.get(next);
       this.context = { key: next, cwd, on }; this.root = cwd; this.on = on; this.entries = new Map(); this.folders = new Set(saved?.folders);
-      this.pending = new Set(); this.git = EMPTY_GIT; this.top = null; this.show(null); this.watched = null; this.error = null; this.limited = false;
+      this.pending = new Set(); this.git = EMPTY_GIT; this.top = null; this.show(null); this.error = null; this.limited = false;
       this.loading = false; this.again = false;
       // What was selected, and what undo takes back, are of the folder that was shown.
       this.cursor = this.scrollTo = this.shownLast = null; this.selection = new Set(); this.anchor = null;
