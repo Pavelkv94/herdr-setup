@@ -2,9 +2,9 @@
 """Puts idle agents to sleep and wakes them: the chat stays on disk, the
 process goes, the tab stays with a tiny waiter (zzz) in it.
 
-  sleep.py sleep <terminal> '<json: {tab, named, name, force?}>'   stop the agent, leave zzz
+  sleep.py sleep <terminal> '<json: {tab, named, name, force?, ignore_draft?}>'   stop the agent, leave zzz
     (a skip says why: {skip, why: state|draft|running|nochat|process|app|gone, ...};
-     force: sleep even with text in its input box)
+     force / ignore_draft: sleep even with text in its input box; the text is kept as `draft`)
   sleep.py status                                          housekeeping, print the list
   sleep.py wake <terminal>                                 resume the chat in its tab
 
@@ -155,9 +155,11 @@ def do_sleep(addr, meta):
     if st.get("state") not in ("idle", "done"):
         return {"skip": f"it is {st.get('state')}", "why": "state", "state": st.get("state")}
     # Text in the input box may be the person's draft, or Claude Code's grey prompt suggestion:
-    # the screen text can't tell. `force` (they saw the text and said sleep anyway) skips this.
-    text = None if meta.get("force") else draft(addr)
-    if text:
+    # the screen text can't tell. `force` (they saw the text and said sleep anyway) and
+    # `ignore_draft` (auto sleep of a Claude chat) go on; the text is kept in the record, and
+    # shown when the chat wakes, in case it was a draft.
+    text = draft(addr)
+    if text and not (meta.get("force") or meta.get("ignore_draft")):
         return {"skip": "unsent text in its input", "why": "draft", "draft": text}
     left = busy(addr)
     if left:
@@ -172,7 +174,7 @@ def do_sleep(addr, meta):
         return {"skip": "the agent isn't its own process", "why": "process"}
     rec = {"agent": agent, **s, "title": title, "pid": t.get("pid"), "slept": int(time.time() * 1000),
            "tab": meta.get("tab"), "named": bool(meta.get("named")), "name": meta.get("name"),
-           "unseen": st.get("state") == "done"}
+           "unseen": st.get("state") == "done", "draft": text or None}
     rec["mb"] = mb = tree_mb(pid)
     os.kill(int(pid), signal.SIGTERM)
     t = wait_for(addr, at_shell, 10)
@@ -221,7 +223,7 @@ def status():
             ended.append({"terminal": addr, **rec, "why": "woken"})
             j.pop(addr)
     save(j)
-    keep = ("terminal", "agent", "title", "slept", "tab", "named", "name", "unseen", "configDir", "cwd", "mb")
+    keep = ("terminal", "agent", "title", "slept", "tab", "named", "name", "unseen", "configDir", "cwd", "mb", "draft")
     return {"sleeping": [{k: r.get(k) for k in keep} for r in sleeping],
             "ended": [{k: r.get(k) for k in keep + ("why",)} for r in ended]}
 

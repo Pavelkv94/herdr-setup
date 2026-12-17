@@ -15,7 +15,9 @@ Active layout: `layouts/main-limits.json`. Own mods (not shipped by Herdr):
   Put to sleep by hand and refused, the toast says why (sleep.py's `why`). Text in the
   input box can be Claude Code's grey prompt suggestion (enabled here) or a real draft: the
   screen text can't tell, so the toast shows it and a click sleeps it anyway (`force`).
-  Auto sleep stays careful: a Claude chat showing a suggestion isn't put to sleep.
+  Auto sleep goes past that text in Claude Code chats (almost always the suggestion), not in
+  Codex ones (no suggestions there: it's a draft). The text is kept in the journal (`draft`) and
+  shown in a toast when the chat wakes.
 - `agent-resume` — resumes agent sessions after a restart.
 - `agents-pr` — agent list grouped by space, with PRs, sleeping agents,
   plain terminals and agents' memory use (`mem.py`).

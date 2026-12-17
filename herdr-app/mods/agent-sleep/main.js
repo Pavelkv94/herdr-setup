@@ -12,7 +12,9 @@
 // list's right-click menu, mods/tab-list, leaves it; taken once, if under 10 s old).
 // Put to sleep by hand and refused, it says why. Text in the input box may be a draft or Claude
 // Code's grey prompt suggestion (the screen text can't tell): the toast shows it, and a click on
-// it (command agent-sleep.sleep-forced, target in shared("agent-sleep.force")) sleeps it anyway.
+// it (command agent-sleep.sleep-forced) sleeps it anyway. Auto sleep doesn't stop at that text in
+// a Claude Code chat (it's almost always the suggestion); Codex shows none, so there it's a draft
+// and the chat stays awake. The text is kept, and shown when the chat wakes, in case it was a draft.
 
 import { View, div } from "gpui-kit";
 import { exec, agents, focused, panes, spaces, run, notify, checking, appHome, shared, setShared, nextCommand } from "herdr";
@@ -64,6 +66,19 @@ export default class AgentSleep extends View {
     return job;
   }
 
+  // A status from sleep.py: chats that ended their sleep, then the list of those still asleep.
+  absorb(st, cx) {
+    for (const r of st.ended) if (r.why !== "closed") this.restoreName(r);
+    for (const r of st.ended) if (r.why === "cancelled")
+      notify({ title: `Чат не разбужен: ${r.title}`, body: "В его вкладке теперь обычный shell, сам чат сохранён на диске.", level: "info" });
+    for (const r of st.ended) if (r.draft && r.why !== "closed") {
+      const text = String(r.draft);
+      notify({ title: `${r.title}: в поле ввода было`, body: `«${text.length > 90 ? text.slice(0, 90) + "…" : text}» — если это был твой черновик, он вот. Подсказку Claude можно не замечать.`,
+        level: "info", timeout: 8000 });
+    }
+    this.publish(st.sleeping, cx);
+  }
+
   publish(list, cx) {
     this.sleeping = list;
     setShared("agent-sleep.list", list.map((r) => ({ ...r, tab: this.tabOf(r) })));
@@ -110,11 +125,7 @@ export default class AgentSleep extends View {
       const now = Date.now();
       this.markSeen(now);
       try {
-        const st = await this.call(["status"]);
-        for (const r of st.ended) if (r.why !== "closed") this.restoreName(r);
-        for (const r of st.ended) if (r.why === "cancelled")
-          notify({ title: `Чат не разбужен: ${r.title}`, body: "В его вкладке теперь обычный shell, сам чат сохранён на диске.", level: "info" });
-        this.publish(st.sleeping, cx);
+        this.absorb(await this.call(["status"]), cx);
       } catch (e) {
         console.log(`agent-sleep: ${e.message}`);
         return;
@@ -122,7 +133,7 @@ export default class AgentSleep extends View {
       const list = this.candidates(now, force);
       const slept = [];
       for (const a of force ? list : list.slice(0, PER_TICK)) {
-        const r = await this.sleepOne(a, cx);
+        const r = await this.sleepOne(a, cx, false, true);
         if (r && !r.skip) slept.push(r);
       }
       if (force) {
@@ -136,9 +147,11 @@ export default class AgentSleep extends View {
 
   // The record of a chat put to sleep, or { skip, why, ... } when it wasn't (sleep.py), or null
   // on an error. `force`: even with text in its input box.
-  async sleepOne(a, cx, force = false) {
+  // `auto`: by the timer or "sleep idle": a Claude Code chat's input text doesn't stop it.
+  async sleepOne(a, cx, force = false, auto = false) {
     const tab = this.tabInfo(a.tab);
-    const meta = { tab: a.tab, named: Boolean(tab?.named), name: tab?.name ?? null, title: a.title, ...(force ? { force: true } : {}) };
+    const meta = { tab: a.tab, named: Boolean(tab?.named), name: tab?.name ?? null, title: a.title,
+      ...(force ? { force: true } : {}), ...(auto && (a.app ?? a.program?.key) === "claude-code" ? { ignore_draft: true } : {}) };
     try {
       const r = await this.call(["sleep", a.address, JSON.stringify(meta)]);
       if (r.skip) {
@@ -146,8 +159,7 @@ export default class AgentSleep extends View {
         return r;
       }
       run("tab.rename", { id: a.tab, name: ZZ + (meta.named ? meta.name : r.title) });
-      const st = await this.call(["status"]);
-      this.publish(st.sleeping, cx);
+      this.absorb(await this.call(["status"]), cx);
       return r;
     } catch (e) {
       this.skip.set(a.address, Date.now() + RETRY_MS);
@@ -208,8 +220,7 @@ export default class AgentSleep extends View {
       try {
         await this.call(["wake", r.terminal]);
         this.restoreName(r);
-        const st = await this.call(["status"]);
-        this.publish(st.sleeping, cx);
+        this.absorb(await this.call(["status"]), cx);
       } catch (e) {
         notify({ title: "Не удалось разбудить", body: `${r.title}: ${e.message}`, level: "error" });
       }
