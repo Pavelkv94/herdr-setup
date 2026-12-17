@@ -197,15 +197,41 @@ def do_sleep(addr, meta):
     return {"slept": addr, "title": title, "agent": agent, "mb": mb}
 
 
+GONE_GRACE_S = 10 * 60  # a terminal missing this long (with the core answering) was closed
+
+
+def live_terminals():
+    """Addresses the core lists as live, or None when it doesn't answer."""
+    try:
+        return {t.get("address") for t in json.loads(hc("ls", "--json")).get("terminals", [])
+                if t.get("state") in (None, "live")}
+    except Exception:
+        return None
+
+
 def status():
     j = load()
     sleeping, ended = [], []
+    live = None
     for addr, rec in list(j.items()):
         t = get(addr)
         if not t or t.get("state") not in (None, "live"):
+            # Right after a reboot the core may not answer yet, or not have brought the
+            # terminals back: that is no closed tab. Forget only one missing for a while
+            # from a core that answers.
+            live = live if live is not None else live_terminals()
+            now = time.time()
+            if live is None or addr in live:
+                sleeping.append({"terminal": addr, **rec})
+                continue
+            rec.setdefault("missing", now)
+            if now - rec["missing"] < GONE_GRACE_S:
+                sleeping.append({"terminal": addr, **rec})
+                continue
             ended.append({"terminal": addr, **rec, "why": "closed"})
             j.pop(addr)
             continue
+        rec.pop("missing", None)
         if is_zzz(t, addr):
             sleeping.append({"terminal": addr, **rec})
         elif at_shell(t) and t.get("pid") == rec.get("pid"):
