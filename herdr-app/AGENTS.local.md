@@ -1,6 +1,8 @@
 # My Herdr setup — notes for agents
 
-Source of truth for this customization: the git repo `~/herdr-setup`
+Source of truth for this customization: the git repo `~/herdr-setup`,
+branch `macbook-pro` (this computer; the Air has `macbook-air`, never merge
+them, cherry-pick shared fixes)
 (`./sync.sh export` after changing anything here, then commit and push;
 `./sync.sh install` on a new machine). Never put keys or tokens in files:
 mods read them from Keychain at run time.
@@ -23,6 +25,10 @@ Active layout: `layouts/main-limits.json`. Own mods (not shipped by Herdr):
 - `ai-limits` — bottom bar with Claude CT / Codex / Cursor limits (Claude My
   and ElevenLabs are hidden: commented out in `PROVIDERS`),
   wraps to more rows on narrow windows; subscription renewal in tooltips.
+- `workspace-chrome-plus` — clone of the shipped `workspace-chrome`
+  (sidebar header + footer), same as on the MacBook Air: Settings is a gear
+  right of the Herdr logo (with the update dot); the footer keeps Add machine,
+  and on the folded rail Settings and Add machine sit side by side there.
 - `tasks`, `messages`, `files-md`, `tab-list`, `tabs-plus`, `spaces-plus`,
   `spotify`.
 
