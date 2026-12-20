@@ -178,8 +178,20 @@ int main(int argc, char **argv) {
          cpu.cpu_ticks[CPU_STATE_USER], cpu.cpu_ticks[CPU_STATE_SYSTEM], cpu.cpu_ticks[CPU_STATE_IDLE], cpu.cpu_ticks[CPU_STATE_NICE]);
   printf("\"mem_used\":%llu,\"mem_total\":%llu,\"pressure\":%d,\"swap_used\":%llu,",
          (unsigned long long)used, (unsigned long long)total, pressure, (unsigned long long)sw.xsu_used);
-  printf("\"disk_free\":%llu,\"disk_total\":%llu,",
-         (unsigned long long)fs.f_bavail * fs.f_bsize, (unsigned long long)fs.f_blocks * fs.f_bsize);
+  // Finder's and Stats' "available": free space plus what macOS purges on demand (caches,
+  // local snapshots). Plain statfs leaves purgeable space out and reads a few % fuller.
+  long long avail = -1;
+  CFURLRef url = CFURLCreateFromFileSystemRepresentation(NULL, (const UInt8 *)"/System/Volumes/Data", 20, true);
+  if (url) {
+    CFNumberRef num = NULL;
+    if (CFURLCopyResourcePropertyForKey(url, kCFURLVolumeAvailableCapacityForImportantUsageKey, &num, NULL) && num) {
+      CFNumberGetValue(num, kCFNumberLongLongType, &avail);
+      CFRelease(num);
+    }
+    CFRelease(url);
+  }
+  printf("\"disk_free\":%llu,\"disk_total\":%llu,\"disk_avail\":%lld,",
+         (unsigned long long)fs.f_bavail * fs.f_bsize, (unsigned long long)fs.f_blocks * fs.f_bsize, avail);
   temps(0);
   printf("}\n");
   return 0;

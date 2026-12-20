@@ -27,6 +27,8 @@ const IDLE_MS = 15_000;
 const TOP = 6; // apps listed in the card
 const HOT = 3; // of them highlighted
 
+const avail = (d) => (d.disk_avail > 0 ? d.disk_avail : d.disk_free);
+
 function fmtBytes(n, digits = 1) {
   if (n == null) return "—";
   const u = ["B", "K", "M", "G", "T"];
@@ -81,8 +83,11 @@ export default class SysStats extends View {
       const s = {
         mem: d.mem_used, memTotal: d.mem_total, pressure: d.pressure, swap: d.swap_used,
         temp: d.temp, tempMax: d.temp_max, cpu: null, user: null, sys: null,
-        diskUsed: d.disk_total - d.disk_free, diskFree: d.disk_free, diskTotal: d.disk_total,
-        diskPct: d.disk_total ? (1 - d.disk_free / d.disk_total) * 100 : null,
+        // Free as Finder and Stats count it: purgeable space (caches, local snapshots) is free.
+        // An older helper has no disk_avail: plain free space then.
+        diskUsed: d.disk_total - avail(d), diskFree: avail(d), diskTotal: d.disk_total,
+        diskPurgeable: Math.max(0, avail(d) - d.disk_free),
+        diskPct: d.disk_total ? (1 - avail(d) / d.disk_total) * 100 : null,
       };
       if (p) {
         const [u, sy, id, ni] = d.cpu.map((v, i) => (v - p.cpu[i]) >>> 0); // ticks are u32
@@ -208,7 +213,8 @@ export default class SysStats extends View {
       `CPU die temperature\naverage ${s.temp.toFixed(1)}° · hottest ${s.tempMax.toFixed(1)}°`;
 
     const diskColor = s.diskPct == null ? null : s.diskPct >= 95 ? crit : s.diskPct >= 85 ? warn : null;
-    const diskTip = `SSD: ${fmtGB(s.diskUsed)} used of ${fmtGB(s.diskTotal)}\n${fmtGB(s.diskFree)} free`;
+    const diskTip = `SSD: ${fmtGB(s.diskUsed)} used of ${fmtGB(s.diskTotal)}\n${fmtGB(s.diskFree)} free`
+      + (s.diskPurgeable >= 1e9 ? `, ${fmtGB(s.diskPurgeable)} of it purgeable` : "");
 
     const hist = this.hist ?? [];
     const spark = h_flex().id("spark").flex_none().h(SPARK_H).gap(1).items_end().children(
