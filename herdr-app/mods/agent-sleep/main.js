@@ -3,7 +3,8 @@
 // for SLEEP_AFTER_MIN is stopped (its chat stays on disk); its tab stays, named
 // "💤 …", with a ~1 MB waiter (zzz) in the terminal. Opening the tab, or
 // Enter in it, resumes the chat there with the same account and flags.
-// Never put to sleep: pinned agents, ones working or waiting for you, ones
+// Never put to sleep: pinned agents, ones kept awake (their terminal labelled `awake=1`, from
+// the Agents list's right-click menu, mods/tab-list), ones working or waiting for you, ones
 // with subagents, background commands or unsent text, other machines' agents.
 // sleep.py does the work; mods/agent-resume and mods/tasks find the sessions.
 // Lives as an empty floating block of main-limits: { "mod": "agent-sleep" }.
@@ -17,7 +18,7 @@
 // and the chat stays awake. The text is kept, and shown when the chat wakes, in case it was a draft.
 
 import { View, div } from "gpui-kit";
-import { exec, agents, focused, panes, spaces, run, notify, checking, appHome, shared, setShared, nextCommand } from "herdr";
+import { exec, agents, terminals, focused, panes, spaces, run, notify, checking, appHome, shared, setShared, nextCommand } from "herdr";
 
 const SLEEP_AFTER_MIN = 20;
 const TICK_MS = 60_000;
@@ -134,8 +135,9 @@ export default class AgentSleep extends View {
 
   candidates(now, force) {
     const f = focused();
+    const awake = new Set(terminals().filter((x) => x.labels?.awake === "1").map((x) => x.address));
     return agents().filter((a) => {
-      if (!APPS.has(a.app ?? a.program?.key) || a.pinned || a.address.includes("/")) return false;
+      if (!APPS.has(a.app ?? a.program?.key) || a.pinned || awake.has(a.address) || a.address.includes("/")) return false;
       if (a.status !== "idle" && a.status !== "done") return false;
       if (a.focused || (f && a.tab === f.tab)) return false;
       if ((this.skip.get(a.address) ?? 0) > now) return false;

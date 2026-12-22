@@ -14,6 +14,11 @@ Active layout: `layouts/main-limits.json`. Own mods (not shipped by Herdr):
   "💤 …"); opening the tab resumes the session. State:
   `~/.local/state/herdr-sleep/sleeping.json`. Uses `agent-resume/resume.py`
   and `tasks/work.py`.
+  Keep awake: the Agents list's right-click menu (`tab-list`) "Keep awake" labels the chat's
+  terminal `awake=1` (`hc label`); agent-sleep skips it (timer and "sleep idle"), agents-pr
+  shows a yellow sun by its name (list and grid). Then the menu offers "Stop keeping awake"
+  (removes the label) instead of "Keep awake" and "Put to sleep". The label lives with the
+  terminal in herdr-core: it survives Herdr restarts and goes when the terminal is closed.
   Put to sleep by hand and refused, the toast says why (sleep.py's `why`). Text in the
   input box can be Claude Code's grey prompt suggestion (enabled here) or a real draft: the
   screen text can't tell, so the toast shows it and a click sleeps it anyway (`force`).
