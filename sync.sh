@@ -88,14 +88,14 @@ diff_() {
 }
 
 voice_() {
-  # The Voice buttons' helper: Swift + FluidAudio (Parakeet V3) + WhisperKit (Whisper
-  # large-v3-turbo), both on the Neural Engine. The first build takes a few minutes;
+  # The Voice button's helper: Swift + WhisperKit (Whisper large-v3-turbo) on the
+  # Neural Engine. The first build takes a few minutes;
   # later ones only rebuild what changed.
   (cd "$REPO/voice" && swift build -c release --build-system native)
   mkdir -p "$HOME/.local/bin"
   install -m 755 "$REPO/voice/.build/release/herdr-voice" "$HOME/.local/bin/herdr-voice"
-  echo "installed $HOME/.local/bin/herdr-voice; loading both models once…"
-  echo "(the first time this downloads ~2 GB and compiles them for the Neural Engine: several minutes)"
+  echo "installed $HOME/.local/bin/herdr-voice; loading the model once…"
+  echo "(the first time this downloads ~1.6 GB and compiles it for the Neural Engine: several minutes)"
   "$HOME/.local/bin/herdr-voice" warm
 }
 

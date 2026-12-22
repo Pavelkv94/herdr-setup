@@ -44,7 +44,9 @@ Active layout: `layouts/main-limits.json`. Own mods (not shipped by Herdr):
   `stay`), you stay on your tab. In main-neon only: cyan wash on the focused pane, scanner
   glint while working, pulsing "Needs you"; under main-limits it looks like Herdr's own.
 - `ai-limits` — bottom bar with Claude / Codex CT+My / Antigravity / ElevenLabs limits,
-  wraps to more rows on narrow windows; subscription renewal in tooltips.
+  wraps to more rows on narrow windows; subscription renewal in tooltips. Also the
+  dictation button (Whisper only; Parakeet was dropped: worse text; through
+  `~/.local/bin/herdr-voice`, built by `./sync.sh voice`).
 - `sys-stats` — at the right end of the bottom status bar (layout row `status-row`:
   shipped `workspace-status` + this mod with props `{bar: true}`, 300 px): CPU %, RAM used (colored by
   memory pressure), CPU die temperature, SSD % used (sizes in the tooltip).

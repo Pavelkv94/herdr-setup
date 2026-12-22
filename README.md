@@ -15,7 +15,7 @@ from the macOS Keychain at run time.
 | `herdr-app/keys.json`, `settings.json` | key bindings and settings |
 | `herdr-app/themes/` | own theme |
 | `herdr-app/AGENTS.local.md` | notes on this setup for agents |
-| `voice/` | `herdr-voice`, the dictation helper behind the Parakeet / Whisper buttons |
+| `voice/` | `herdr-voice`, the dictation helper behind the Whisper button |
 | `sync.sh` | `install`, `export`, `diff` between this repo and Herdr; `voice` builds the helper |
 
 Herdr's shipped mods and machine state (`view.json`, `shared.json`, `data/`,
@@ -42,25 +42,23 @@ single commit: `git cherry-pick <commit>`. What enforces it:
 A new computer is a new branch: add it to the lists in `.githooks/pre-push`,
 `.github/workflows/keep-devices-apart.yml` and the branch rule on GitHub.
 
-## Dictation (the Parakeet / Whisper buttons)
+## Dictation (the Whisper button)
 
-The buttons in the bottom bar record through our own Swift helper in `voice/`.
-Parakeet V3 ([FluidAudio](https://github.com/FluidInference/FluidAudio)) and
+The Whisper button in the bottom bar records through our own Swift helper in `voice/`:
 Whisper large-v3-turbo ([WhisperKit](https://github.com/argmaxinc/argmax-oss-swift))
-both run on the Neural Engine and are loaded for each dictation, so nothing stays
-in memory between them. Parakeet is the fastest (about 0.1–0.5 s after Stop);
-Whisper is slower (about 1.5–4 s) but keeps English terms in Latin script.
-A level meter next to the buttons shows the microphone while recording; the
+on the Neural Engine, loaded for each dictation, so nothing stays in memory between
+them. It takes about 1.5–4 s after Stop and keeps English terms in Latin script.
+(Parakeet V3 was dropped: faster, but its text was much worse.)
+A level meter next to the button shows the microphone while recording; the
 text is pasted into the focused pane.
 
 ```sh
-./sync.sh voice   # builds ~/.local/bin/herdr-voice, downloads and compiles both models
+./sync.sh voice   # builds ~/.local/bin/herdr-voice, downloads and compiles the model
 ```
 
-The first build takes a few minutes, and the first model load downloads ~2 GB
-and compiles the models for the Neural Engine (several minutes, once). Models
-live in `~/Library/Application Support/FluidAudio` and
-`~/Library/Application Support/herdr-voice/whisperkit`. Every dictation is logged to
+The first build takes a few minutes, and the first model load downloads ~1.6 GB
+and compiles the model for the Neural Engine (several minutes, once). The model
+lives in `~/Library/Application Support/herdr-voice/whisperkit`. Every dictation is logged to
 `~/Library/Caches/herdr-voice/history.jsonl` (engine, length, time, text).
 
 ## Changed something → save it to the repo
