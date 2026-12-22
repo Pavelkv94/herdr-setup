@@ -1,9 +1,9 @@
 // herdr-voice — dictation for Herdr's Voice buttons.
 //
-//   herdr-voice record parakeet|whisper   listen until `stop` (or `cancel`), print the text
+//   herdr-voice record [whisper]          listen until `stop` (or `cancel`), print the text
 //   herdr-voice stop | cancel             end the running recording
 //   herdr-voice restore-clipboard [ms]    put back what the clipboard held before the paste
-//   herdr-voice warm                      load both models once (compiles them for the Neural Engine)
+//   herdr-voice warm                      load the model once (compiles it for the Neural Engine)
 //
 // `record` exits 0 with the text on stdout (empty when nothing was said); 2 when
 // cancelled, 3 when another recording runs, 4 without microphone access, 5 on an
@@ -13,7 +13,6 @@
 
 import AVFoundation
 import AppKit
-import FluidAudio
 import Foundation
 import WhisperKit
 
@@ -146,30 +145,9 @@ func microphoneAllowed() async -> Bool {
     }
 }
 
-// MARK: - Parakeet V3 (FluidAudio, Neural Engine)
-
-func loadParakeet() async throws -> AsrManager {
-    let models = try await AsrModels.downloadAndLoad(version: .v3)
-    let config = ASRConfig(
-        tdtConfig: TdtConfig(blankId: AsrModelVersion.v3.blankId),
-        encoderHiddenSize: AsrModelVersion.v3.encoderHiddenSize)
-    let manager = AsrManager(config: config)
-    try await manager.loadModels(models)
-    return manager
-}
-
-func parakeet(_ manager: AsrManager, _ samples: [Float]) async throws -> String {
-    // No language hint: with one, v3 keeps every word in the hinted script and
-    // English terms come out in Cyrillic.
-    var padded = samples
-    if padded.count < 16000 { padded += [Float](repeating: 0, count: 16000 - padded.count) }
-    var state = TdtDecoderState.make(decoderLayers: await manager.decoderLayerCount)
-    return try await manager.transcribe(padded, decoderState: &state).text
-}
-
 // MARK: - Whisper large-v3-turbo (WhisperKit, Neural Engine)
 
-/// Loaded for each dictation, like Parakeet: nothing stays in memory between them.
+/// Loaded for each dictation: nothing stays in memory between them.
 /// The first load downloads the model (~1.6 GB) and compiles it for the Neural Engine.
 func loadWhisper() async throws -> WhisperKit {
     let local = whisperDir.appendingPathComponent("models/argmaxinc/whisperkit-coreml/openai_whisper-\(whisperVariant)")
@@ -252,7 +230,7 @@ func remember(engine: String, seconds: Double, took: Double, text: String) {
 }
 
 func record(engineName: String) async -> Never {
-    guard engineName == "parakeet" || engineName == "whisper" else { fail("engine: parakeet or whisper", 64) }
+    guard engineName == "whisper" else { fail("engine: whisper", 64) }
     if readPid(recPidFile) != nil { fail("another recording is running", 3) }
     guard await microphoneAllowed() else {
         fail("No microphone access: System Settings → Privacy & Security → Microphone → allow Herdr", 4)
@@ -282,10 +260,7 @@ func record(engineName: String) async -> Never {
     }
 
     // Get the engine ready while the person speaks.
-    var parakeetLoad: Task<AsrManager, Error>?
-    var whisperLoad: Task<WhisperKit, Error>?
-    if engineName == "parakeet" { parakeetLoad = Task { try await loadParakeet() } }
-    else { whisperLoad = Task { try await loadWhisper() } }
+    let whisperLoad = Task { try await loadWhisper() }
 
     var keep = true
     for await k in outcome { keep = k; break }
@@ -297,8 +272,7 @@ func record(engineName: String) async -> Never {
     var text = ""
     if seconds >= 0.3 {
         do {
-            if let parakeetLoad { text = try await parakeet(try await parakeetLoad.value, samples) }
-            else if let whisperLoad { text = try await whisper(try await whisperLoad.value, samples) }
+            text = try await whisper(try await whisperLoad.value, samples)
         } catch {
             try? fm.removeItem(at: recPidFile)
             fail("\(engineName): \(error.localizedDescription)", 5)
@@ -321,14 +295,13 @@ func signalRecording(_ sig: Int32) -> Never {
 
 let argv = CommandLine.arguments
 switch argv.count > 1 ? argv[1] : "" {
-case "record": await record(engineName: argv.count > 2 ? argv[2] : "parakeet")
+case "record": await record(engineName: argv.count > 2 ? argv[2] : "whisper")
 case "stop": signalRecording(SIGUSR1)
 case "cancel": signalRecording(SIGUSR2)
 case "restore-clipboard": restoreClipboard(afterMs: argv.count > 2 ? Int(argv[2]) ?? 0 : 0)
-case "warm":   // load both once, so no dictation pays for the download and the compile
-    do { _ = try await loadParakeet() } catch { fail("parakeet: \(error.localizedDescription)", 5) }
+case "warm":   // load it once, so no dictation pays for the download and the compile
     do { _ = try await loadWhisper() } catch { fail("whisper: \(error.localizedDescription)", 5) }
     exit(0)
 default:
-    fail("usage: herdr-voice record parakeet|whisper | stop | cancel | restore-clipboard [ms] | warm", 64)
+    fail("usage: herdr-voice record [whisper] | stop | cancel | restore-clipboard [ms] | warm", 64)
 }

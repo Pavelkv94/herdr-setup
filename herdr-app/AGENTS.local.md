@@ -48,8 +48,8 @@ Active layout: `layouts/main-limits.json`. Own mods (not shipped by Herdr):
   glint while working, pulsing "Needs you"; under main-limits it looks like Herdr's own.
 - `ai-limits` — bottom bar with this Mac's limits: Claude CT / Codex / Cursor (Claude My
   and ElevenLabs are hidden: commented out in `PROVIDERS`), wraps to more rows on narrow
-  windows; subscription renewal in tooltips. Also the dictation buttons (Parakeet /
-  Whisper, through `~/.local/bin/herdr-voice`, built by `./sync.sh voice`) and the
+  windows; subscription renewal in tooltips. Also the dictation button (Whisper only;
+  Parakeet was dropped: worse text; through `~/.local/bin/herdr-voice`, built by `./sync.sh voice`) and the
   focused chat's context indicator (`context.py`).
 - `new-menu-plus` — new-tab menu: Claude CT / My, Codex "approve for me" and
   Codex "cti" (`codex -p cti`, ~/.codex/cti.config.toml); plain Codex is

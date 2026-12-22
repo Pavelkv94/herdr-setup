@@ -23,15 +23,13 @@ const fill = (id, width, color, pct) => div().id(id).h(4).rounded(2).bg(color).w
   .when(neon(), (el) => el.spring("width", { response: 600, damping: 0.7 })
     .when(pct != null && pct >= 90, (el) => el.loop("opacity", { from: 0.4, to: 1, period: 1100 })));
 
-// Dictation: our own helper (herdr-app/../voice, built by `./sync.sh voice`), one
-// button per engine so the two can be compared side by side.
+// Dictation: our own helper (herdr-app/../voice, built by `./sync.sh voice`): one Whisper
+// button (Parakeet was dropped on 2026-12-22: Whisper's text is much better, if slower).
 const VOICE = `${home()}/.local/bin/herdr-voice`;
 const LEVEL_BARS = 20; // the helper's 20 × 50 ms slots: the last second
 const ENGINES = [
-  { id: "parakeet", label: "Parakeet",
-    tip: "Parakeet V3 on the Neural Engine: fast, nothing kept in memory between dictations.\nEnglish words may come out in Cyrillic." },
   { id: "whisper", label: "Whisper",
-    tip: "Whisper large-v3-turbo (WhisperKit) on the Neural Engine: English terms stay in Latin.\nSlower than Parakeet; nothing kept in memory between dictations." },
+    tip: "Whisper large-v3-turbo (WhisperKit) on the Neural Engine: English terms stay in Latin.\nNothing kept in memory between dictations." },
 ];
 // Spotify around dictation: paused when a Voice button starts recording, played again
 // when it stops, only if it was Spotify playing that we paused. Never launches Spotify.
