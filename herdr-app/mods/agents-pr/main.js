@@ -11,6 +11,12 @@ const hcLabel = (terminal, kv) => {
   exec("hc", args).then((r) => (r.code === 0 ? r : local()), local);
 };
 
+// Chats kept awake (mods/tab-list's "Keep awake" labels their terminal `awake=1`): agent-sleep
+// leaves them be, and they get a sun by their name.
+const awakeSet = () => new Set(terminals().filter((x) => x.labels?.awake === "1").map((x) => x.address));
+const sunMark = (t, a, size) => div().id(`awake-${a.address}`).flex_none().text_color(t.ansi3)
+  .tooltip("Kept awake: never put to sleep").child(svg("mods/tab-list/sun.svg").size(size));
+
 // Neon layout only (main-neon): "Needs you" pulses, and a row flashes once when its agent
 // finishes. All native, and only while it lasts.
 const neon = () => shared("layout") === "main-neon";
@@ -796,6 +802,7 @@ export default class Agents extends View {
       return [a.address, forked.has(a.address) ? String(text ?? "").replace(/^\s*[⑂⑃ᛘ]\s*/u, "") : text];
     }));
     const label = (a) => labels.get(a.address);
+    const awake = awakeSet();
     const detail = new Map(branchPool.map(a => [a.address, /^\d+$/.test(label(a)) ? null : label(a)]));
     const seen = {};
     for (const a of branchPool) { const k = `${a.space_name}\u0000${detail.get(a.address) ?? ""}`; seen[k] = (seen[k] ?? 0) + 1; }
@@ -826,6 +833,7 @@ export default class Agents extends View {
       const when = this.since(a);
       const idle = a.status === "idle" && !a.focused;
       const isPinned = a.pinned;
+      const kept = awake.has(a.address);
       const pin = div()
         .id(`pin-${a.address}`)
         .flex_none()
@@ -900,6 +908,7 @@ export default class Agents extends View {
           })).child(pic)))
         .child(h_flex().flex_1().min_w(0).gap(5).items_center()
           .child(div().min_w(0).max_w(full && more ? 120 : 200).truncate().text_color(idle ? t.muted : t.foreground).child(name))
+          .when(kept, el => el.child(sunMark(t, a, 12)))
           .when(full && Boolean(more), el => el.child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(`\u00b7 ${more}`))))
         .when(Boolean(machine) && full, el => el.child(machineBadge(t, machine, `mach-${a.address}`)))
         // Hover adds the memory left of the fold chevron; the chevron stays put:
@@ -1056,6 +1065,7 @@ export default class Agents extends View {
           .text_color(a.status === "idle" && !a.focused ? t.muted : t.foreground).child(shortName(name) || name))
         .when(prList.length > 0, (el) => el.child(div().absolute().top(2).right(2).child(this.prSummary(t, a, prList))))
         .when(branchOf.has(a.address), (el) => el.child(div().absolute().top(4).left(4).text_color(t.accent).child(svg("mods/messages/branch.svg").size(11))))
+        .when(awake.has(a.address), (el) => el.child(div().absolute().bottom(18).right(4).child(sunMark(t, a, 11))))
         .when(a.address.includes("/"), (el) => el.child(div().absolute().bottom(18).left(4).text_color(remoteColor(t))
           .child(svg("mods/workspace-chrome/server.svg").size(11))));
     };

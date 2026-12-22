@@ -7,12 +7,22 @@
 // shown tab, right of the focused pane; its own tab goes if it was alone there), "Move to own
 // tab" (back out into a tab of its own) and "Put to sleep" (agent-sleep does it, with its own
 // checks: not while working, waiting, with background work or unsent text).
+// "Keep awake" labels the chat's terminal `awake=1` (hc label): agent-sleep never puts it to
+// sleep, agents-pr shows a sun by its name. Such a chat offers "Stop keeping awake" (removes the
+// label) instead of both "Keep awake" and "Put to sleep". The label stays with the terminal.
 
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { spaces, panes, agents, run, openOverlay, closeOverlay, props, theme, shared, setShared, exec, home, focused } from "herdr";
+import { spaces, panes, agents, terminals, run, openOverlay, closeOverlay, props, theme, shared, setShared, exec, home, focused } from "herdr";
 
 const SLEEPY = new Set(["claude-code", "codex"]); // what agent-sleep can put to sleep
+
+// `hc label <terminal> <k=v>` (`k=` removes it), with hc from the PATH or ~/.local/bin.
+const hcLabel = (terminal, kv) => {
+  const args = ["label", terminal, kv];
+  const local = () => exec(`${home()}/.local/bin/hc`, args).catch(() => {});
+  exec("hc", args).then((r) => (r.code === 0 ? r : local()), local);
+};
 
 const clean = (s) => (s ?? "").replace(/^[^\p{L}\p{N}]+/u, "").trim();
 function liveTitle(l) {
@@ -113,19 +123,27 @@ export default class TabList extends View {
     const a = term ? agents().find(x => x.address === term) : null;
     const asleep = (shared("agent-sleep.list") ?? []).some(r => r.terminal === term);
     const sleepy = Boolean(a && SLEEPY.has(a.app ?? a.program?.key) && !remote(term) && !asleep);
+    const awake = Boolean(term) && terminals().find(x => x.address === term)?.labels?.awake === "1";
     const under = f?.pane;
     // The move itself is agents-pr's (this menu is gone before it ends): park takes the session's
     // pane away (it keeps running), and once it's gone, keep gives it a new one.
     const openBeside = () => setShared("agents-pr.move", { terminal: term, place: "right", under, at: Date.now() });
     const ownTab = () => setShared("agents-pr.move", { terminal: term, place: "tab", at: Date.now() });
     const sleep = () => setShared("agent-sleep.request", { terminal: term, at: Date.now() });
-    const n = 2 + (beside ? 1 : 0) + (shared_ ? 1 : 0) + (sleepy ? 1 : 0) + (i > 0 ? 1 : 0) + (i >= 0 && i < tabs.length - 1 ? 1 : 0);
-    return v_flex().w_full().h(38 + n * 31 + (beside || shared_ || sleepy ? 9 : 0)).p(5).gap(1)
+    // Keep awake: offered where sleep could take the chat; once on, only the way back out.
+    const keepAwake = sleepy && !awake, stopAwake = awake && !remote(term);
+    const putToSleep = sleepy && !awake;
+    const sleepItems = (putToSleep ? 1 : 0) + (keepAwake ? 1 : 0) + (stopAwake ? 1 : 0);
+    const top = beside || shared_ || sleepItems > 0;
+    const n = 2 + (beside ? 1 : 0) + (shared_ ? 1 : 0) + sleepItems + (i > 0 ? 1 : 0) + (i >= 0 && i < tabs.length - 1 ? 1 : 0);
+    return v_flex().w_full().h(38 + n * 31 + (top ? 9 : 0)).p(5).gap(1)
       .child(div().px(9).pt(3).pb(4).text_size(11).text_color(t.dim).truncate().child(p.name ?? "Agent"))
       .when(beside, el => el.child(item("ag-beside", "mods/pane/split-right.svg", "Open beside", openBeside)))
       .when(shared_, el => el.child(item("ag-own-tab", "mods/tab-list/tab-out.svg", "Move to own tab", ownTab)))
-      .when(sleepy, el => el.child(item("ag-sleep", "mods/tab-list/moon.svg", "Put to sleep", sleep)))
-      .when(beside || shared_ || sleepy, el => el.child(div().mx(7).my(4).h(1).flex_none().bg(t.border)))
+      .when(putToSleep, el => el.child(item("ag-sleep", "mods/tab-list/moon.svg", "Put to sleep", sleep)))
+      .when(keepAwake, el => el.child(item("ag-awake", "mods/tab-list/sun.svg", "Keep awake", () => hcLabel(term, "awake=1"))))
+      .when(stopAwake, el => el.child(item("ag-awake-off", "mods/tab-list/sun-off.svg", "Stop keeping awake", () => hcLabel(term, "awake="))))
+      .when(top, el => el.child(div().mx(7).my(4).h(1).flex_none().bg(t.border)))
       .child(item("ag-rename", "mods/tab-list/pencil.svg", "Rename…", () => run("tab.rename", { id: p.tab })))
       .when(i > 0, el => el.child(item("ag-up", "mods/tab-list/chevron-up.svg", "Move up", () => move(i - 1))))
       .when(i >= 0 && i < tabs.length - 1, el => el.child(item("ag-down", "mods/workspace-chrome/chevron-down.svg", "Move down", () => move(i + 1))))
