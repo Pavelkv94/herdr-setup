@@ -2,7 +2,7 @@
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
-import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout, exec, appHome, home } from "herdr";
+import { agents, terminals, panes, focused, spaces, machines, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout, exec, appHome, home } from "herdr";
 
 // `hc label <terminal> <k=v>` (`k=` removes it), with hc from the PATH or ~/.local/bin.
 const hcLabel = (terminal, kv) => {
@@ -964,10 +964,25 @@ export default class Agents extends View {
     // The machine of a space group, if it's not this computer.
     const spaceById = new Map(spaces().map((sp) => [sp.id, sp]));
     const remoteOf = (g) => {
+      if (g.machine) return g.machine;
       if (!g.id.startsWith("sp-")) return null;
       const id = g.space ?? g.members[0]?.space;
       return spaceById.get(id)?.machine ?? g.members.find((a) => a.address.includes("/"))?.address.split("/")[0] ?? null;
     };
+    // Every other machine (hc machine ls) stays in the list, even with no chat open
+    // there: a group of its own, its "+" starts a new session on it.
+    const offline = new Set();
+    if (!collapsed && !byPriority) {
+      const shown = new Set(groups.map(remoteOf).filter(Boolean));
+      for (const m of machines()) {
+        if (!m.name) continue;
+        if (m.layout === "unavailable") offline.add(m.name);
+        if (shown.has(m.name)) continue;
+        // After the spaces with live chats, before those whose chats all sleep.
+        const at = groups.findIndex((g) => !g.members.length && !g.terms?.length && g.sleeping?.length);
+        groups.splice(at < 0 ? groups.length : at, 0, { id: `m-${m.name}`, label: m.name, status: null, members: [], machine: m.name });
+      }
+    }
     // A remote space's rows sit in a tinted frame of the remote color.
     const frame = (g, body) => !remoteOf(g) ? body : [v_flex().id(`rf-${g.id}`).flex_none().mt(6).pb(4).rounded(10)
       .bg(remoteColor(t) + "0d").border_1().border_color(remoteColor(t) + "40").children(body)];
@@ -986,11 +1001,11 @@ export default class Agents extends View {
         .text_color(t.dim)
         .cursor_pointer()
         .hover((s) => s.bg(t.hover).text_color(t.foreground))
-        .tooltip(`New session in “${g.label}”`)
+        .tooltip(g.machine ? `New session on ${g.machine}` : `New session in “${g.label}”`)
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
         .on_click((_e, cx) => {
           cx.stop_propagation();
-          openOverlay({ mod: "new-menu-plus", kind: "popup", width: 250, height: 543, props: { space: spaceId } });
+          openOverlay({ mod: "new-menu-plus", kind: "popup", width: 250, height: 543, props: g.machine ? { machine: g.machine } : { space: spaceId } });
         })
         .child(svg("mods/workspace-chrome/plus.svg").size(12));
       return h_flex()
@@ -1017,12 +1032,13 @@ export default class Agents extends View {
         .when(Boolean(remote), (el) => el.child(svg("mods/workspace-chrome/server.svg").size(11).flex_none().text_color(remoteColor(t))))
         .child(div().truncate().text_color(remote ? remoteColor(t) : (t[g.status] ?? t.dim)).child(g.label))
         .when(Boolean(remote) && remote !== g.label, (el) => el.child(div().flex_none().text_color(t.dim).child(`\u00b7 ${remote}`)))
-        .when(Boolean(remote), (el) => el.tooltip(`Удалённая машина: ${remote}`))
+        .when(Boolean(remote), (el) => el.tooltip(`Удалённая машина: ${remote}${offline.has(remote) ? " (не на связи)" : ""}`))
+        .when(Boolean(g.machine) && offline.has(remote), (el) => el.child(div().flex_none().text_color(t.dim).child("\u00b7 не на связи")))
         .when((byPriority || !open) && g.members.length > 0, (el) => el.child(div().text_color(t.dim).child(String(g.members.length))))
         .when(!open && (g.sleeping?.length ?? 0) > 0, (el) => el.child(div().text_color(t.dim).child(`💤 ${g.sleeping.length}`)))
         .when(!open && (g.terms?.length ?? 0) > 0, (el) => el.child(div().text_color(t.dim).child(`⌨ ${g.terms.length}`)))
         .child(div().flex_1())
-        .when(Boolean(spaceId) && this.hoveredHead === g.id, (el) => el.child(add))
+        .when((Boolean(spaceId) && this.hoveredHead === g.id) || Boolean(g.machine), (el) => el.child(add))
         .when(!open, (el) => el
           .when(!byPriority && top && top !== "idle", (el) => el.child(this.status(t, { status: top }, true)))
           .child(svg("mods/workspace-chrome/chevron-right.svg").size(11).flex_none().text_color(t.dim)));

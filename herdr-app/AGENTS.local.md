@@ -33,6 +33,11 @@ Active layout: `layouts/main-limits.json`. Own mods (not shipped by Herdr):
   or `herdr-sleep/` (session id, cwd, title) to bring a chat back by hand.
 - `agents-pr` — agent list grouped by space, with PRs, sleeping agents,
   plain terminals and agents' memory use (`mem.py`).
+  Every other machine (`machines()`, from `hc machine ls`) keeps a group even with no
+  chat open there (e.g. `x-wing` after its last tab closed): its "+" opens
+  new-menu-plus with `props.machine`, which starts the agent in a tab of that machine's
+  first space, or in a new space there (`space.new {machine, name: machine}`) if it has none.
+  Unreachable machines say "не на связи".
   Right-click a row (menu: `tab-list`, mode "agent"): "Open beside" moves the session
   into the shown tab, right of the focused pane (`terminal.park`, then `terminal.keep
   place:right` once the pane is gone; done by agents-pr via shared `agents-pr.move`, since
