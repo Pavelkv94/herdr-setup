@@ -12,7 +12,8 @@ the newest token usage from that session's log:
 import glob, json, os, subprocess, sys, time
 
 HOME = os.path.expanduser("~")
-CLAUDE_DIRS = [os.path.join(HOME, ".claude"), os.path.join(HOME, ".claude-account2")]
+# ~/.claude-skynet: CTI Skynet's profile (`skynet claude`).
+CLAUDE_DIRS = [os.path.join(HOME, ".claude"), os.path.join(HOME, ".claude-account2"), os.path.join(HOME, ".claude-skynet")]
 # Context window per Claude model (substring match, first wins). "[1m]" in a
 # model id, or more tokens than the window, means the 1M window.
 CLAUDE_WINDOWS = [("opus-5", 1_000_000), ("sonnet-5", 1_000_000), ("fable", 1_000_000), ("", 200_000)]

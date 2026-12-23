@@ -125,6 +125,10 @@ function icon(p, size, color) {
   if (!p?.icon) return null;
   return p.tint ? svg(p.icon).size(size).flex_none().text_color(color) : image(p.icon).w(size).h(size).flex_none();
 }
+// Claude Skynet chats (new-menu-plus labels their terminal `skynet=1`): a red eye instead of
+// Claude's icon, in the list, the tab rows and the grid.
+const skynetSet = () => new Set(terminals().filter((x) => x.labels?.skynet === "1").map((x) => x.address));
+const skynetIcon = (size) => image("mods/agents-pr/skynet.svg").w(size).h(size).flex_none();
 
 // Grid view: each agent is a round critter. The kind says which app it is,
 // the shade and a small extra (cheeks, a leaf) tell two of the same app apart.
@@ -636,7 +640,8 @@ export default class Agents extends View {
     const text = plain ? `${what}${/^\d+$/.test(tab.name ?? "") ? ` ${tab.name}` : ""}` : nm;
     const where = (lead.cwd ?? "").replace(/^\/Users\/[^/]+/, "~");
     const here = focused()?.tab === tab.id;
-    const pic = icon(lead.program, 14, t.muted) ?? svg("icons/shell.svg").size(14).flex_none().text_color(t.muted);
+    const pic = (lead.terminal && skynetSet().has(lead.terminal) ? skynetIcon(14) : null)
+      ?? icon(lead.program, 14, t.muted) ?? svg("icons/shell.svg").size(14).flex_none().text_color(t.muted);
     return h_flex().id(`tt-${tab.id}`).px(8).h(28).flex_none().rounded(8).items_center().gap(9)
       .when(here, (el) => el.bg(t.selected))
       .cursor_pointer().hover((s) => s.bg(t.hover))
@@ -803,6 +808,7 @@ export default class Agents extends View {
     }));
     const label = (a) => labels.get(a.address);
     const awake = awakeSet();
+    const skynet = skynetSet();
     const detail = new Map(branchPool.map(a => [a.address, /^\d+$/.test(label(a)) ? null : label(a)]));
     const seen = {};
     for (const a of branchPool) { const k = `${a.space_name}\u0000${detail.get(a.address) ?? ""}`; seen[k] = (seen[k] ?? 0) + 1; }
@@ -811,7 +817,7 @@ export default class Agents extends View {
     }
 
     const row = (a, i, subs = [], depth = 0) => {
-      const pic = icon(a.program, 16, t.foreground);
+      const pic = skynet.has(a.address) ? skynetIcon(16) : icon(a.program, 16, t.foreground);
       const more = detail.get(a.address);
       // An agent on another machine (`vps/t7`) says which.
       const machine = a.address.includes("/") ? a.address.split("/")[0] : null;
@@ -1066,6 +1072,7 @@ export default class Agents extends View {
         .when(prList.length > 0, (el) => el.child(div().absolute().top(2).right(2).child(this.prSummary(t, a, prList))))
         .when(branchOf.has(a.address), (el) => el.child(div().absolute().top(4).left(4).text_color(t.accent).child(svg("mods/messages/branch.svg").size(11))))
         .when(awake.has(a.address), (el) => el.child(div().absolute().bottom(18).right(4).child(sunMark(t, a, 11))))
+        .when(skynet.has(a.address), (el) => el.child(div().id(`gc-sky-${a.address}`).absolute().bottom(18).left(4).tooltip("Claude Skynet").child(skynetIcon(12))))
         .when(a.address.includes("/"), (el) => el.child(div().absolute().bottom(18).left(4).text_color(remoteColor(t))
           .child(svg("mods/workspace-chrome/server.svg").size(11))));
     };

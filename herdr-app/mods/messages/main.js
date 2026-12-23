@@ -10,7 +10,7 @@ import { exec, focused, run, notify, theme, appHome, home } from "herdr";
 
 const POLL_MS = 4000;
 const PREVIEW = 160; // characters; the card also clips to two lines
-const ACCOUNTS = { ".claude": "Claude CT", ".claude-account2": "Claude My" };
+const ACCOUNTS = { ".claude": "Claude CT", ".claude-account2": "Claude My", ".claude-skynet": "Claude Skynet" };
 
 const script = () => `${appHome()}/mods/messages/session.py`;
 
@@ -88,6 +88,7 @@ export default class Messages extends View {
         const codexArgv = ["codex", "resume", "--approve-for-me", b.sessionId];
         const argv = b.agent === "codex" ? (!b.codexHome || b.codexHome === `${home()}/.codex` ? codexArgv : ["env", `CODEX_HOME=${b.codexHome}`, ...codexArgv])
           : b.configDir === `${home()}/.claude` ? ["claude", "--resume", b.sessionId]
+          : b.configDir === `${home()}/.claude-skynet` ? ["skynet", "claude", "--resume", b.sessionId]
           : ["env", `CLAUDE_CONFIG_DIR=${b.configDir}`, "claude", "--resume", b.sessionId];
         run("tab.new", { folder: b.cwd || d.cwd, argv, name: `⑂ ${preview(msg.text).slice(0, 24)}` });
       } catch (e) {

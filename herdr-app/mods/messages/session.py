@@ -14,7 +14,8 @@ The agent process is found by HC_TERMINAL_ID in its environment.
 import glob, json, os, re, subprocess, sys, uuid
 
 HOME = os.path.expanduser("~")
-CLAUDE_DIRS = [os.path.join(HOME, ".claude"), os.path.join(HOME, ".claude-account2")]
+# ~/.claude-skynet: CTI Skynet's profile (`skynet claude`).
+CLAUDE_DIRS = [os.path.join(HOME, ".claude"), os.path.join(HOME, ".claude-account2"), os.path.join(HOME, ".claude-skynet")]
 SKIP_PREFIXES = ("<command-name>", "<command-message>", "<local-command-", "<bash-input>", "<bash-stdout>",
                  "<bash-stderr>", "[Request interrupted", "<task-notification>", "Caveat: The messages below")
 

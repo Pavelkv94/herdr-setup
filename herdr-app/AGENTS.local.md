@@ -51,10 +51,16 @@ Active layout: `layouts/main-limits.json`. Own mods (not shipped by Herdr):
   windows; subscription renewal in tooltips. Also the dictation button (Whisper only;
   Parakeet was dropped: worse text; through `~/.local/bin/herdr-voice`, built by `./sync.sh voice`) and the
   focused chat's context indicator (`context.py`).
-- `new-menu-plus` — new-tab menu: Claude CT / My, Codex "approve for me" and
-  Codex "cti" (`codex -p cti`, ~/.codex/cti.config.toml); plain Codex is
-  hidden, so is Antigravity. On another machine one entry per agent. Takes an
+- `new-menu-plus` — new-tab menu: Claude CT / My / Skynet and Codex "approve for me";
+  plain Codex, Codex "cti" (`codex -p cti`), Grok and Antigravity are left out. On another machine one entry per agent. Takes an
   optional `space` prop (agents-pr's "+", shown when hovering a space header).
+  Also "Claude Code · Skynet" (only where `~/.local/bin/skynet` exists, local spaces):
+  `sh -c 'hc label $HC_TERMINAL_ID skynet=1; exec skynet claude'`. CTI Skynet runs Claude
+  through the corporate gateway with the profile `~/.claude-skynet`. agents-pr shows
+  terminals labelled `skynet=1` with a red eye (`mods/agents-pr/skynet.svg`) in the list,
+  tab rows and grid. The mods' CLAUDE_DIRS include `~/.claude-skynet`; resume, sleep and
+  Messages branches reopen such chats with `skynet claude --resume <id>`. Skynet for Codex
+  isn't installed; `codex -p cti` (by hand, ~/.codex/cti.config.toml) uses the same gateway.
 - `workspace-chrome-plus` — clone of the shipped `workspace-chrome`
   (sidebar header + footer), same as on the MacBook Air: Settings is a gear
   right of the Herdr logo (with the update dot); the footer keeps Add machine,

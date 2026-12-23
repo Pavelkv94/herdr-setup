@@ -1,6 +1,6 @@
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { theme, spaces, panes, knownAgents, run, openOverlay, closeOverlay, props, window, keys, shared, setShared, home } from "herdr";
+import { theme, spaces, panes, knownAgents, run, openOverlay, closeOverlay, props, window, keys, shared, setShared, home, exec } from "herdr";
 
 // The last agents each machine reported, shown at once while knownAgents() checks again.
 const KNOWN = "new-menu.agents";
@@ -24,29 +24,37 @@ function shortcut(name) {
 
 // new-menu-plus (clone of new-menu): extra launch variants (this Mac's accounts).
 // - Codex: plain Codex is replaced by "approve for me" (the sandbox stays,
-//   approval requests go to Codex's automatic reviewer) and "cti" (`codex -p cti`:
-//   layers ~/.codex/cti.config.toml, the company model provider).
+//   approval requests go to Codex's automatic reviewer). The "cti" entry (`codex -p cti`)
+//   was dropped on 2026-12-23; resume still keeps `-p <profile>` for chats started by hand.
+// - Grok and Antigravity are left out (HIDDEN).
 // - Claude Code is split by account: CT = ~/.claude (work), My = ~/.claude-account2.
 //   CT clears CLAUDE_CONFIG_DIR: setting it, even to ~/.claude, makes Claude look
 //   for a different Keychain login.
+// - Claude Skynet: `skynet claude` (CTI Skynet, ~/.local/bin/skynet: the corporate gateway,
+//   profile ~/.claude-skynet), here only and only when skynet is installed. It labels its
+//   terminal `skynet=1` first, so agents-pr shows it with its own icon (mods/agents-pr/skynet.svg).
 // - On another machine its own logins, the ones there: a single entry each.
 // - props.space (optional): start the new tab in that space instead of the active
 //   one; agents-pr's "+" next to a space opens the menu this way.
 const HOME = home();
+const SKYNET = `${HOME}/.local/bin/skynet`;
+const SKYNET_RUN = ["sh", "-c",
+  'hc label "$HC_TERMINAL_ID" skynet=1 >/dev/null 2>&1 || "$HOME/.local/bin/hc" label "$HC_TERMINAL_ID" skynet=1 >/dev/null 2>&1; exec skynet claude'];
+let skynetHere = false; // set by the menu's init: ~/.local/bin/skynet is there
 const VARIANTS = {
   codex: (a, remote) => remote ? [{ ...a, run: [...a.run, "--approve-for-me"] }] : [
     { ...a, key: "codex-afm", tag: "approve for me", tone: "working", run: [...a.run, "--approve-for-me"] },
-    { ...a, key: "codex-cti", tag: "cti", run: [...a.run, "-p", "cti"] },
   ],
   claude: (a, remote) => remote ? [{ ...a, run: ["env", "-u", "CLAUDE_CONFIG_DIR", ...a.run] }] : [
     { ...a, key: "claude-ct", tag: "CT", run: ["env", "-u", "CLAUDE_CONFIG_DIR", ...a.run] },
     { ...a, key: "claude-my", tag: "My", run: ["env", `CLAUDE_CONFIG_DIR=${HOME}/.claude-account2`, ...a.run] },
+    ...(skynetHere ? [{ ...a, key: "claude-skynet", tag: "Skynet", tone: "blocked", icon: "mods/agents-pr/skynet.svg", tint: false, run: SKYNET_RUN }] : []),
   ],
 };
 // The space to start in: the one the opener named (agents-pr's "+" by a space), else the shown one.
 const target = () => (props()?.space && spaces().find(s => s.id === props().space)) || spaces().find(s => s.active);
 // Agents left out of the menu altogether.
-const HIDDEN = new Set(["antigravity"]);
+const HIDDEN = new Set(["antigravity", "grok"]);
 function withVariants(list) {
   const remote = Boolean(target()?.machine);
   return list.filter(a => !HIDDEN.has(a.key))
@@ -60,6 +68,10 @@ export default class NewMenu extends View {
     this.agents = shared(KNOWN)?.[where] ?? [];
     this.handle = cx.focus_handle();
     this.handle.focus();
+    cx.spawn(async cx => {
+      skynetHere = !machine && await exec("test", ["-x", SKYNET]).then(r => r.code === 0, () => false);
+      cx.notify();
+    });
     cx.spawn(async cx => {
       try {
         this.agents = await knownAgents({ on: machine });

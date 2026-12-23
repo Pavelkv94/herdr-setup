@@ -222,6 +222,9 @@ def command(rec):
         h = rec.get("configDir")
         return shlex.join(cmd if work.default_codex_home(h) else ["env", f"CODEX_HOME={h}", *cmd])
     cfg = rec.get("configDir")
+    if cfg and os.path.realpath(cfg) == os.path.realpath(os.path.join(HOME, ".claude-skynet")):
+        # CTI Skynet's profile: through its launcher (checks its settings, sets the gateway env).
+        return shlex.join(["skynet", "claude", "--resume", sid])
     if not cfg or os.path.realpath(cfg) == os.path.realpath(os.path.join(HOME, ".claude")):
         # Setting CLAUDE_CONFIG_DIR, even to ~/.claude, makes Claude look for another Keychain login.
         return shlex.join(["env", "-u", "CLAUDE_CONFIG_DIR", "claude", "--resume", sid])

@@ -13,7 +13,8 @@ running or ended (the agent-crabs pane gets the same through hooks):
 import glob, json, os, re, subprocess, sys, time
 
 HOME = os.path.expanduser("~")
-CLAUDE_DIRS = [os.path.join(HOME, ".claude"), os.path.join(HOME, ".claude-account2")]
+# ~/.claude-skynet: CTI Skynet's profile (`skynet claude`).
+CLAUDE_DIRS = [os.path.join(HOME, ".claude"), os.path.join(HOME, ".claude-account2"), os.path.join(HOME, ".claude-skynet")]
 DETACHED = True  # list also looks for processes the agent left running
 QUIET = 90  # a running subagent with no entry for this long is flagged
 

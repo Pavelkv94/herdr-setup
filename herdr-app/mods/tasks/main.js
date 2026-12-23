@@ -9,7 +9,7 @@ import { v_flex, h_flex } from "gpui-base";
 import { exec, focused, run, notify, theme, appHome, settings, home } from "herdr";
 
 const POLL_MS = 3000;
-const ACCOUNTS = { ".claude": "Claude CT", ".claude-account2": "Claude My" };
+const ACCOUNTS = { ".claude": "Claude CT", ".claude-account2": "Claude My", ".claude-skynet": "Claude Skynet" };
 const MODEL_COLOR = { opus: "ansi5", sonnet: "ansi4", haiku: "ansi2", fable: "ansi3", mythos: "ansi3", gpt: "ansi6" };
 
 const script = () => `${appHome()}/mods/tasks/work.py`;
