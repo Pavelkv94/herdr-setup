@@ -580,6 +580,7 @@ export default class Agents extends View {
     return h_flex().id(`zz-${r.terminal}`).px(8).h(30).flex_none().rounded(8).items_center().gap(9)
       .cursor_pointer().hover((s) => s.bg(t.hover))
       .tooltip(`${r.title}${sp ? ` \u00b7 ${sp.name}` : ""}\nСпит ${duration(now - (r.slept ?? now))}. Открыть — разбудить.`)
+      .on_mouse_down("left", () => { this.drag = { tab: r.tab, space: sp?.id, terminal: r.terminal }; })
       .on_click(() => {
         if (sp) run("space.select", { id: sp.id });
         if (r.tab) run("tab.select", { id: r.tab });
@@ -642,6 +643,7 @@ export default class Agents extends View {
       .cursor_pointer().hover((s) => s.bg(t.hover))
       .tooltip(`${text}${where ? `\n${where}` : ""}${count > 1 ? `\n${count} терминала во вкладке` : ""}` +
         (waiting ? `\n${lead.program?.name ?? "Программа"} запущена, но не сообщает состояние: возможно, ждёт ответа на вопрос.` : ""))
+      .on_mouse_down("left", () => { this.drag = { tab: tab.id, space: sp.id, terminal: lead.terminal }; })
       .on_click(() => {
         run("space.select", { id: sp.id });
         run("tab.select", { id: tab.id });
@@ -699,6 +701,30 @@ export default class Agents extends View {
         run("tab.select", { id: back.tab });
         run("pane.focus", { pane: back.pane });
       }
+    });
+  }
+
+  // Drop a row on another space's header: its tab goes there (same machine only). Park takes the
+  // pane away, keep gives it a new tab in the shown space, so the target is shown for that moment;
+  // then the space you were in is shown again. A named tab keeps its name ("💤 Claude Code").
+  moveToSpace(terminal, spaceId, cx) {
+    const own = panes().find((p) => p.terminal === terminal);
+    if (!own) return;
+    const shown = spaces().find((s) => s.active)?.id;
+    const tab = spaces().flatMap((s) => s.tabs).find((x) => x.id === own.tab);
+    const name = tab?.named ? tab.name : null;
+    cx.spawn(async (cx) => {
+      run("terminal.park", { terminal });
+      for (let i = 0; i < 60 && panes().some((p) => p.terminal === terminal); i++) await cx.sleep(50);
+      run("space.select", { id: spaceId });
+      for (let i = 0; i < 20 && spaces().find((s) => s.active)?.id !== spaceId; i++) await cx.sleep(50);
+      run("terminal.keep", { terminal, place: "tab" });
+      hcLabel(terminal, "beside=");
+      let now = null;
+      for (let i = 0; i < 60 && !(now = panes().find((p) => p.terminal === terminal)); i++) await cx.sleep(50);
+      if (now && name) run("tab.rename", { id: now.tab, name });
+      if (shown && shown !== spaceId) run("space.select", { id: shown });
+      cx.notify();
     });
   }
 
@@ -880,7 +906,7 @@ export default class Agents extends View {
           // Right-click: rename the agent's tab, move it, or close it (asks first).
           .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "tab-list", kind: "popup", width: 210, height: 320, props: { mode: "agent", terminal: a.address, tab: a.tab, space: a.space, name: label(a) || a.program?.name || a.address } }); })
           // Drag a row onto another in the same space: its tab moves there (tab order = list order).
-          .on_mouse_down("left", () => { this.drag = { tab: a.tab, space: a.space }; })
+          .on_mouse_down("left", () => { this.drag = { tab: a.tab, space: a.space, terminal: a.address }; })
           .on_mouse_up("left", (_e, cx) => {
             const d = this.drag; this.drag = null;
             if (d && d.space === a.space && d.tab !== a.tab) {
@@ -993,6 +1019,11 @@ export default class Agents extends View {
       // A space's header gets "+" on hover (as in Claude desktop): the new-session menu, for that space.
       const spaceId = g.id.startsWith("sp-") ? (g.space ?? g.members[0]?.space) : null;
       const remote = remoteOf(g);
+      // A row dragged from another space of the same machine can be dropped here.
+      const d = this.drag;
+      const machineOf = (addr) => (addr?.includes("/") ? addr.split("/")[0] : null);
+      const dropOk = Boolean(d?.terminal && spaceId && d.space !== spaceId && machineOf(d.terminal) === (remote ?? null));
+      const dropHere = dropOk && this.hoveredHead === g.id;
       const add = div()
         .id(`new-${g.id}`)
         .flex_none()
@@ -1029,6 +1060,13 @@ export default class Agents extends View {
           open ? this.folded.add(g.id) : this.folded.delete(g.id);
           cx.notify();
         })
+        .on_mouse_up("left", (_e, cx) => {
+          if (!dropOk) return;
+          this.drag = null;
+          this.moveToSpace(d.terminal, spaceId, cx);
+          cx.notify();
+        })
+        .when(dropHere, (el) => el.rounded(6).bg(t.accent + "22").border_1().border_color(t.accent))
         .when(Boolean(remote), (el) => el.child(svg("mods/workspace-chrome/server.svg").size(11).flex_none().text_color(remoteColor(t))))
         .child(div().truncate().text_color(remote ? remoteColor(t) : (t[g.status] ?? t.dim)).child(g.label))
         .when(Boolean(remote) && remote !== g.label, (el) => el.child(div().flex_none().text_color(t.dim).child(`\u00b7 ${remote}`)))
@@ -1038,7 +1076,8 @@ export default class Agents extends View {
         .when(!open && (g.sleeping?.length ?? 0) > 0, (el) => el.child(div().text_color(t.dim).child(`💤 ${g.sleeping.length}`)))
         .when(!open && (g.terms?.length ?? 0) > 0, (el) => el.child(div().text_color(t.dim).child(`⌨ ${g.terms.length}`)))
         .child(div().flex_1())
-        .when((Boolean(spaceId) && this.hoveredHead === g.id) || Boolean(g.machine), (el) => el.child(add))
+        .when(dropHere, (el) => el.child(div().flex_none().text_color(t.accent).child("Move here")))
+        .when(!dropHere && ((Boolean(spaceId) && this.hoveredHead === g.id) || Boolean(g.machine)), (el) => el.child(add))
         .when(!open, (el) => el
           .when(!byPriority && top && top !== "idle", (el) => el.child(this.status(t, { status: top }, true)))
           .child(svg("mods/workspace-chrome/chevron-right.svg").size(11).flex_none().text_color(t.dim)));
@@ -1065,7 +1104,7 @@ export default class Agents extends View {
         })
         .on_click(() => run("pane.focus", { pane: a.pane }))
         .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "tab-list", kind: "popup", width: 210, height: 320, props: { mode: "agent", terminal: a.address, tab: a.tab, space: a.space, name } }); })
-        .on_mouse_down("left", () => { this.drag = { tab: a.tab, space: a.space }; })
+        .on_mouse_down("left", () => { this.drag = { tab: a.tab, space: a.space, terminal: a.address }; })
         .on_mouse_up("left", (_e, cx) => {
           const d = this.drag; this.drag = null;
           if (d && d.space === a.space && d.tab !== a.tab) {
