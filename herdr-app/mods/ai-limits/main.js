@@ -9,6 +9,7 @@
 //   Cursor  — Keychain "cursor-access-token"             → cursor.com/api/usage-summary
 //   Antigravity — `agy -p /usage --output-format json` (the CLI's own login)
 //   ElevenLabs — Keychain "elevenlabs-api-key" (User: Read) → api.elevenlabs.io/v1/user/subscription
+//   RunPod  — Keychain "runpod-api-key" (billing:read)     → api.runpod.io/v2/billing/balance
 // Tokens are never refreshed here (that would log the CLIs out); an expired one
 // shows "open claude" until that CLI is used again.
 
@@ -77,7 +78,10 @@ const PROVIDERS = [
   { id: "codex", label: "Codex CT (work, ~/.codex)", tag: "CT", icon: "icons/codex.svg", kind: "codex", home: ".codex" },
   { id: "codex-2", label: "Codex My (Gmail, ~/.codex-2)", tag: "My", icon: "icons/codex.svg", kind: "codex", home: ".codex-2" },
   { id: "elevenlabs", label: "ElevenLabs", icon: "mods/ai-limits/elevenlabs.svg", tint: true, kind: "elevenlabs" },
+  { id: "runpod", label: "RunPod", icon: "mods/ai-limits/gpu.svg", tint: true, kind: "runpod" },
 ];
+// RunPod's balance in USD: yellow below the first, red below the second (and a toast each).
+const LOW_USD = [5, 2];
 
 // ---------- helpers ----------
 
@@ -314,6 +318,16 @@ async function loadElevenLabs() {
   }];
 }
 
+// RunPod: the money left on the account (REST v2; GraphQL's clientBalance retires in 2027).
+async function loadRunPod() {
+  const key = await keychain("runpod-api-key");
+  const d = await getJson("https://api.runpod.io/v2/billing/balance", { Authorization: `Bearer ${key}` });
+  const usd = Number(d.balanceAmount);
+  if (!Number.isFinite(usd)) throw new Error("no balance in reply");
+  const mode = { PREPAID: "предоплата", POSTPAID: "постоплата" }[d.billingMode] ?? d.billingMode;
+  return [{ name: "bal", money: usd, pct: null, detail: `$${usd.toFixed(2)} left`, sub: { tip: `Баланс: $${usd.toFixed(2)}${mode ? ` (${mode})` : ""}` } }];
+}
+
 // Antigravity: the official CLI's /usage report (no model turn is run). The
 // desktop app's local server needs a CSRF token it never exposes, so the CLI
 // is the only supported reader. A fake `open` first on PATH and BROWSER keep a
@@ -347,7 +361,7 @@ async function loadAntigravity() {
   return out;
 }
 
-const LOADERS = { claude: loadClaude, codex: loadCodex, cursor: loadCursor, elevenlabs: loadElevenLabs, antigravity: loadAntigravity };
+const LOADERS = { claude: loadClaude, codex: loadCodex, cursor: loadCursor, elevenlabs: loadElevenLabs, runpod: loadRunPod, antigravity: loadAntigravity };
 
 // ---------- view ----------
 
@@ -409,7 +423,7 @@ export default class AiLimits extends View {
   // Claude's usage endpoint rate-limits hard; poll it less.
   interval(p) {
     if (p.kind === "antigravity") return 600_000; // each check starts the agy CLI
-    return p.kind === "claude" || p.kind === "elevenlabs" ? CLAUDE_REFRESH_MS : REFRESH_MS;
+    return p.kind === "claude" || p.kind === "elevenlabs" || p.kind === "runpod" ? CLAUDE_REFRESH_MS : REFRESH_MS;
   }
 
   // Fetches every provider that is due. `force` (the ⟳ click) skips the
@@ -457,6 +471,18 @@ export default class AiLimits extends View {
 
   warn(p, windows) {
     for (const w of windows) {
+      if (w.money != null) {
+        // Once per step down; topping up above the first step arms it again.
+        const key = `warned:${p.id}:money`;
+        const level = [...LOW_USD].reverse().find((x) => w.money < x) ?? null;
+        let prev = null;
+        try { prev = JSON.parse(localStorage.getItem(key) || "null"); } catch {}
+        if (level == null) { if (prev != null) try { localStorage.removeItem(key); } catch {} continue; }
+        if (prev != null && prev <= level) continue;
+        try { localStorage.setItem(key, String(level)); } catch {}
+        notify({ title: `${p.label}: $${w.money.toFixed(2)} left`, body: `Below $${level}: top up to keep pods running`, level: level <= LOW_USD[1] ? "error" : "warning" });
+        continue;
+      }
       if (w.pct == null) continue;
       const level = [...WARN_AT].reverse().find((x) => w.pct >= x);
       if (!level) continue;
@@ -481,6 +507,10 @@ export default class AiLimits extends View {
   }
 
   windowEl(t, pid, w, compact, sub) {
+    if (w.money != null) {
+      const c = w.money < LOW_USD[1] ? t.ansi1 : w.money < LOW_USD[0] ? t.ansi3 : t.foreground;
+      return div().id(`${pid}-${w.name}`).text_color(c).tooltip(sub?.tip ?? w.detail).child(`$${w.money.toFixed(2)}`);
+    }
     const pct = w.pct == null ? null : Math.min(100, Math.max(0, w.pct));
     const c = this.color(t, pct);
     const tip = [

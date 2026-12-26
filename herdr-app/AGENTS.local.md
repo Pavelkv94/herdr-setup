@@ -52,6 +52,9 @@ Active layout: `layouts/main-limits.json`. Own mods (not shipped by Herdr):
   wraps to more rows on narrow windows; subscription renewal in tooltips. Also the
   dictation button (Whisper only; Parakeet was dropped: worse text; through
   `~/.local/bin/herdr-voice`, built by `./sync.sh voice`).
+  RunPod: the account's balance in USD (Keychain `runpod-api-key`, a key with
+  `billing:read`; REST `api.runpod.io/v2/billing/balance`, every 5 min), yellow below $5,
+  red below $2, a toast at each step down.
 - `sys-stats` — at the right end of the bottom status bar (layout row `status-row`:
   shipped `workspace-status` + this mod with props `{bar: true}`, 300 px): CPU %, RAM used (colored by
   memory pressure), CPU die temperature, SSD % used (sizes in the tooltip).
