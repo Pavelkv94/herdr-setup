@@ -10,10 +10,20 @@
 // Shows the program's icon (the app's program table), the agent's name or
 // the terminal's title, the folder, and the agent's status; buttons split, zoom and close
 // this pane. Props from the app: { pane, terminal }. Click: focus the pane.
+// After the name, for Claude Code and Codex on this computer: the chat's model and effort, as its
+// last request had them (ai-limits/context.py reads the session log; every 20 s, one read at a time).
 
 import { View, div, svg, image, PathBuilder, Background } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { panes, props, run, theme, home, layout, focused, shared, setShared, terminals } from "herdr";
+import { panes, props, run, theme, home, layout, focused, shared, setShared, terminals, exec, appHome } from "herdr";
+
+const MODEL_OF = new Set(["claude", "codex"]);
+const CONTEXT = () => `${appHome()}/mods/ai-limits/context.py`;
+// "claude-opus-5-5" → "Opus 5.5"; Codex's ids stay as they are ("gpt-6.3-astra").
+function modelName(m) {
+  const c = /^claude-(opus|sonnet|haiku|fable)-(\d+)(?:-(\d{1,2})(?!\d))?/.exec(m.replace("[1m]", ""));
+  return c ? `${c[1][0].toUpperCase()}${c[1].slice(1)} ${c[2]}${c[3] ? `.${c[3]}` : ""}` : m;
+}
 
 const neon = () => shared("layout") === "main-neon";
 
@@ -50,7 +60,33 @@ function folder(cwd) {
 }
 
 export default class Pane extends View {
-  init() { this.hovered = false; this.width = 0; }
+  init(_props, cx) {
+    this.hovered = false; this.width = 0;
+    this.meta = null; // { model, effort } of the chat in this pane
+    this.reading = false;
+    this.look(cx);
+    cx.timer.every(20_000, (cx) => this.look(cx));
+  }
+
+  look(cx) {
+    const p = this.me();
+    const local = p?.terminal && !p.terminal.includes("/");
+    if (!local || !MODEL_OF.has(p.program?.key)) {
+      if (this.meta) { this.meta = null; cx.notify(); }
+      return;
+    }
+    if (this.reading) return;
+    this.reading = true;
+    cx.spawn(async (cx) => {
+      try {
+        const r = await exec("python3", ["-I", CONTEXT(), p.terminal], { timeout: 10_000 });
+        const d = r.code === 0 ? JSON.parse(r.stdout) : null;
+        const meta = d?.model ? { model: d.model, effort: d.effort ?? "" } : null;
+        if (JSON.stringify(meta) !== JSON.stringify(this.meta)) { this.meta = meta; cx.notify(); }
+      } catch {}
+      finally { this.reading = false; }
+    });
+  }
 
   me() {
     return panes().find((p) => p.pane === props()?.pane);
@@ -118,6 +154,11 @@ export default class Pane extends View {
       .on_click(() => run("pane.focus", { pane }))
       .when(Boolean(pic), (el) => el.child(pic))
       .child(div().flex_none().truncate().max_w(260).font_medium().text_color(t.foreground).child(name))
+      .when(Boolean(this.meta), el => el.child(h_flex().id(`ph-model-${pane}`).flex_none().gap(4).items_center().text_size(11)
+        .tooltip(`${this.meta.model}${this.meta.effort ? ` · effort ${this.meta.effort}` : ""}`)
+        .child(div().text_color(t.muted).child(modelName(this.meta.model)))
+        .when(Boolean(this.meta.effort), el => el.child(div().px(5).h(16).flex().items_center().rounded(4)
+          .bg(t.border).text_size(10.5).text_color(t.muted).child(this.meta.effort)))))
       .child(div().flex_1().truncate().text_color(t.dim).child(folder(p.cwd)))
       .when(st === "working", el => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
       .when(st === "blocked", el => el.child(div().id(`ph-need-${pane}`).flex_none().px(6).h(18).flex().items_center().rounded(5).bg(t.blocked + "26").text_size(10.5).font_semibold().text_color(t.blocked)

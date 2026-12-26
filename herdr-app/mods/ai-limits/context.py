@@ -2,7 +2,9 @@
 """Context fill of the agent running in one Herdr terminal.
 
 Usage: context.py <terminal-id>   (e.g. t6)
-Prints one JSON object: {"agent", "used", "window", "model"} or {"agent": null}.
+Prints one JSON object: {"agent", "used", "window", "model", "effort"} or {"agent": null}.
+"effort": the reasoning effort of the chat's last request (Claude: its api-request
+record's output_config.effort; Codex: the last turn_context's effort), "" if unknown.
 
 Finds the agent process whose environment has HC_TERMINAL_ID=<id>, then reads
 the newest token usage from that session's log:
@@ -54,8 +56,19 @@ def claude(tid):
             logs = glob.glob(os.path.join(cfg, "projects", "*", f"{r.get('sessionId')}.jsonl"))
             if not logs:
                 return {"agent": "claude", "used": None}
+            found, effort, req_model = None, None, ""
             for line in reversed(tail_lines(logs[0])):
-                if '"usage"' not in line:
+                if found and effort is not None:
+                    break
+                if effort is None and '"api-request"' in line and '"repl_main_thread"' in line:
+                    try:
+                        prm = json.loads(line).get("params") or {}
+                        effort = (prm.get("output_config") or {}).get("effort") or ""
+                        req_model = prm.get("model") or ""
+                    except Exception:
+                        pass
+                    continue
+                if found or '"usage"' not in line:
                     continue
                 try:
                     d = json.loads(line)
@@ -70,8 +83,12 @@ def claude(tid):
                 window = 1_000_000 if "[1m]" in model else next(w for k, w in CLAUDE_WINDOWS if k in model)
                 if used > window:
                     window = 1_000_000
-                return {"agent": "claude", "used": used, "window": window, "model": model}
-            return {"agent": "claude", "used": None}
+                found = {"agent": "claude", "used": used, "window": window, "model": model}
+            out = found or {"agent": "claude", "used": None, "model": req_model}
+            out["effort"] = effort or ""
+            if req_model:
+                out["model"] = req_model  # the last request's, newer than the last answer's after /model
+            return out
     return None
 
 
@@ -96,7 +113,7 @@ def open_rollouts(pid):
 
 
 def last_turn_model(path, chunk=1 << 20):
-    """The model of the last turn_context, searched from the end of the file in
+    """(model, effort) of the last turn_context, searched from the end of the file in
     chunks: a long turn can push it far past TAIL."""
     key = b'"type":"turn_context"'
     with open(path, "rb") as f:
@@ -110,15 +127,16 @@ def last_turn_model(path, chunk=1 << 20):
             if i >= 0:
                 f.seek(start + data.rfind(b"\n", 0, i) + 1)
                 try:
-                    return (json.loads(f.readline()).get("payload") or {}).get("model") or ""
+                    pl = json.loads(f.readline()).get("payload") or {}
+                    return pl.get("model") or "", pl.get("effort") or ""
                 except Exception:
-                    return ""
+                    return "", ""
             end = start
-    return ""
+    return "", ""
 
 
 def codex_usage(path):
-    usage, model = None, ""
+    usage, model, effort = None, "", ""
     for line in reversed(tail_lines(path)):
         if usage is None and '"token_count"' in line:
             try:
@@ -136,13 +154,14 @@ def codex_usage(path):
                 d = {}
             if d.get("type") == "turn_context":
                 model = (d.get("payload") or {}).get("model") or ""
+                effort = (d.get("payload") or {}).get("effort") or ""
         if usage and model:
             break
-    if not usage:
-        return {"agent": "codex", "used": None}
     if not model:
-        model = last_turn_model(path)
-    return {"agent": "codex", "used": usage[0], "window": usage[1], "model": model}
+        model, effort = last_turn_model(path)
+    if not usage:
+        return {"agent": "codex", "used": None, "model": model, "effort": effort}
+    return {"agent": "codex", "used": usage[0], "window": usage[1], "model": model, "effort": effort}
 
 
 def codex(tid):
