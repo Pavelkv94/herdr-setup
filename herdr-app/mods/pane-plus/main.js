@@ -81,7 +81,7 @@ export default class Pane extends View {
       try {
         const r = await exec("python3", ["-I", CONTEXT(), p.terminal], { timeout: 10_000 });
         const d = r.code === 0 ? JSON.parse(r.stdout) : null;
-        const meta = d?.model ? { model: d.model, effort: d.effort ?? "" } : null;
+        const meta = d?.model || d?.account ? { model: d.model ?? "", effort: d.effort ?? "", account: d.account ?? "" } : null;
         if (JSON.stringify(meta) !== JSON.stringify(this.meta)) { this.meta = meta; cx.notify(); }
       } catch {}
       finally { this.reading = false; }
@@ -154,7 +154,13 @@ export default class Pane extends View {
       .on_click(() => run("pane.focus", { pane }))
       .when(Boolean(pic), (el) => el.child(pic))
       .child(div().flex_none().truncate().max_w(260).font_medium().text_color(t.foreground).child(name))
-      .when(Boolean(this.meta), el => el.child(h_flex().id(`ph-model-${pane}`).flex_none().gap(4).items_center().text_size(11)
+      // Which Codex login: CT (work, ~/.codex) or My (Gmail, ~/.codex-2), as in the limits bar.
+      .when(Boolean(this.meta?.account), el => el.child(div().id(`ph-acct-${pane}`).flex_none().px(5).h(16).flex().items_center().rounded(4)
+        .bg((this.meta.account === "CT" ? t.accent : t.ansi5 ?? t.accent) + "26").text_size(10.5).font_semibold()
+        .text_color(this.meta.account === "CT" ? t.accent : t.ansi5 ?? t.accent)
+        .tooltip(this.meta.account === "CT" ? "Codex CT: рабочий аккаунт (~/.codex)" : "Codex My: аккаунт Gmail (~/.codex-2)")
+        .child(this.meta.account)))
+      .when(Boolean(this.meta?.model), el => el.child(h_flex().id(`ph-model-${pane}`).flex_none().gap(4).items_center().text_size(11)
         .tooltip(`${this.meta.model}${this.meta.effort ? ` · effort ${this.meta.effort}` : ""}`)
         .child(div().text_color(t.muted).child(modelName(this.meta.model)))
         .when(Boolean(this.meta.effort), el => el.child(div().px(5).h(16).flex().items_center().rounded(4)

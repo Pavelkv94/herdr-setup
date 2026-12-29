@@ -3,6 +3,8 @@
 
 Usage: context.py <terminal-id>   (e.g. t6)
 Prints one JSON object: {"agent", "used", "window", "model", "effort"} or {"agent": null}.
+"account" (Codex only): "CT" for ~/.codex (work, the default), "My" for ~/.codex-2 (Gmail),
+from the process's CODEX_HOME.
 "effort": the reasoning effort of the chat's last request (Claude: its api-request
 record's output_config.effort; Codex: the last turn_context's effort), "" if unknown.
 
@@ -173,9 +175,16 @@ def codex(tid):
     if not pids:
         return None
     held = [f for pid in pids for f in open_rollouts(pid) if is_main_thread(rollout_meta(f))]
-    if held:
-        return codex_usage(max(held, key=os.path.getmtime))
-    return {"agent": "codex", "used": None}
+    out = codex_usage(max(held, key=os.path.getmtime)) if held else {"agent": "codex", "used": None}
+    out["account"] = codex_account(pids[0])
+    return out
+
+
+def codex_account(pid):
+    env = " " + env_of(pid) + " "
+    i = env.find(" CODEX_HOME=")
+    home = (env[i + 12:].split() or [""])[0] if i >= 0 else ""
+    return "My" if home.rstrip("/").endswith("/.codex-2") else "CT"
 
 
 def main():
