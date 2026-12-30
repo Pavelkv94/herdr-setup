@@ -7,7 +7,7 @@ Claude Code marks a fork's entries with forkedFrom {sessionId, messageUuid}
 (its own --fork-session, and the Messages panel's ⑂ Branch); Codex puts
 forked_from_id in the rollout's session_meta.
 """
-import glob, json, os, re, subprocess, sys
+import glob, json, os, re, subprocess, sys, time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tasks"))
 import work  # noqa: E402  (session lookup shared with the Tasks panel)
@@ -43,6 +43,34 @@ def first_uuid(path):
 
 
 CACHE = os.path.join(os.path.expanduser("~"), ".cache", "herdr-lineage.json")
+# Searches not finished yet: {branch: {older session: entries in common}}.
+PROGRESS = os.path.join(os.path.expanduser("~"), ".cache", "herdr-lineage-progress.json")
+# The mod kills a run after 20 s. Stop starting new logs well before that; the
+# next run goes on from PROGRESS.
+BUDGET = 5.0
+DEADLINE = time.monotonic() + BUDGET
+CHUNK = 4 * 1024 * 1024
+MARK = b'"uuid":"'
+
+
+def load(path):
+    try:
+        with open(path) as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except Exception:
+        return {}
+
+
+def save(path, data):
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = f"{path}.{os.getpid()}"
+        with open(tmp, "w") as f:
+            json.dump(data, f)
+        os.replace(tmp, path)
+    except Exception:
+        pass
 
 
 UUID_RE = re.compile(r'"uuid":"([0-9a-f-]{36})"')
@@ -60,37 +88,65 @@ def uuids(path, limit=400):
     return out
 
 
+def shared_entries(path, mine):
+    """How many of the entries `mine` this log holds; 0 without the first one.
+    Read in chunks: logs run to hundreds of MB."""
+    want, found = {u.encode() for u in mine}, set()
+    keep = len(MARK) + 36 - 1  # an entry id cut by the chunk's end
+    rest = b""
+    with open(path, "rb") as f:
+        while len(found) < len(want):
+            chunk = f.read(CHUNK)
+            if not chunk:
+                break
+            buf = rest + chunk
+            i = buf.find(MARK)
+            while i >= 0:
+                u = buf[i + len(MARK):i + len(MARK) + 36]
+                if u in want:
+                    found.add(u)
+                i = buf.find(MARK, i + len(MARK))
+            rest = buf[-keep:]
+    return len(found) if mine[0].encode() in found else 0
+
+
 def copied_from(path, sid):
     """Older branches carry no mark. A branch is a copy of the chat it came
     from, so the parent is the older session in the same project holding the
     most of the branch's entries (the original, not a sibling branch).
-    Cached: it never changes."""
-    try:
-        cache = json.load(open(CACHE))
-    except Exception:
-        cache = {}
+    Cached: it never changes. A long search is spread over several runs; until
+    it ends the answer is None and isn't cached."""
+    cache = load(CACHE)
     if sid in cache:
         return cache[sid]
     mine = uuids(path)
     born = os.stat(path).st_birthtime
-    best, best_n = None, 0
+    progress = load(PROGRESS)
+    counts = progress.setdefault(sid, {})
+    older = {}
     if mine:
         for other in glob.glob(os.path.join(os.path.dirname(path), "*.jsonl")):
-            if other == path or os.stat(other).st_birthtime >= born:
+            try:
+                at = os.stat(other).st_birthtime
+            except OSError:
                 continue
-            with open(other, encoding="utf-8", errors="replace") as f:
-                body = f.read()
-            if mine[0] not in body:
-                continue
-            n = sum(1 for u in mine if u in body)
-            if n > best_n or (n == best_n and best and os.stat(other).st_birthtime < os.stat(best).st_birthtime):
-                best, best_n = other, n
-    cache[sid] = os.path.basename(best)[:-6] if best else None
-    try:
-        os.makedirs(os.path.dirname(CACHE), exist_ok=True)
-        json.dump(cache, open(CACHE, "w"))
-    except Exception:
-        pass
+            if other != path and at < born:
+                older[os.path.basename(other)[:-6]] = (other, at)
+    for osid, (other, _) in older.items():
+        if osid in counts:
+            continue
+        if time.monotonic() > DEADLINE:
+            return None
+        try:
+            counts[osid] = shared_entries(other, mine)
+        except OSError:
+            counts[osid] = 0
+        save(PROGRESS, progress)
+    hits = [(-counts[o], at, o) for o, (_, at) in older.items() if counts[o]]
+    cache[sid] = min(hits)[2] if hits else None
+    save(CACHE, cache)
+    del progress[sid]
+    save(PROGRESS, progress)
     return cache[sid]
 
 
@@ -147,4 +203,5 @@ def main():
     print(json.dumps(res))
 
 
-main()
+if __name__ == "__main__":
+    main()
