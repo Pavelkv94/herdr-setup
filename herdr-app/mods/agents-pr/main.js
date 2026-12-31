@@ -1110,7 +1110,7 @@ export default class Agents extends View {
         })
         .when(dropHere, (el) => el.rounded(6).bg(t.accent + "22").border_1().border_color(t.accent))
         .when(Boolean(remote), (el) => el.child(svg("mods/workspace-chrome/server.svg").size(11).flex_none().text_color(remoteColor(t))))
-        .child(div().truncate().text_color(remote ? remoteColor(t) : (t[g.status] ?? t.dim)).child(g.label))
+        .child(div().truncate().text_color(remote ? remoteColor(t) : spaceId ? t.ansi2 : (t[g.status] ?? t.dim)).child(g.label))
         .when(Boolean(remote) && remote !== g.label, (el) => el.child(div().flex_none().text_color(t.dim).child(`\u00b7 ${remote}`)))
         .when(Boolean(remote), (el) => el.tooltip(`Удалённая машина: ${remote}${offline.has(remote) ? " (не на связи)" : ""}`))
         .when(Boolean(g.machine) && offline.has(remote), (el) => el.child(div().flex_none().text_color(t.dim).child("\u00b7 не на связи")))
