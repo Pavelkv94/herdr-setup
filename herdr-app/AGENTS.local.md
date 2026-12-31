@@ -38,6 +38,10 @@ Active layout: `layouts/main-limits.json`. Own mods (not shipped by Herdr):
   new-menu-plus with `props.machine`, which starts the agent in a tab of that machine's
   first space, or in a new space there (`space.new {machine, name: machine}`) if it has none.
   Unreachable machines say "не на связи".
+  The header's server icon opens the machines menu: a click hides a machine from this list or
+  shows it again (shared `agents.hiddenMachines`, an array of names), plus "Добавить машину…"
+  and "Настройки машин…". Hiding is only the list: the machine stays connected, so `hc wait`,
+  `hc send` and its sub-agents keep working. To really disconnect: `hc machine rm <name>`.
   Right-click a row (menu: `tab-list`, mode "agent"): "Open beside" moves the session
   into the shown tab, right of the focused pane (`terminal.park`, then `terminal.keep
   place:right` once the pane is gone; done by agents-pr via shared `agents-pr.move`, since

@@ -92,6 +92,7 @@ const kidStatus = (k, listed) => {
   const s = listed.get(k.address) ?? k.status;
   return s === "error" ? "blocked" : s === "done" ? "idle" : s;
 };
+const machinesMenuHeight = () => 10 + 26 + 9 + 31 * (remoteMachines().length + 2);
 const SORTS = [
   { id: "priority", label: "Priority", icon: "clock" },
   { id: "grouped", label: "Grouped by space", icon: "layers" },
@@ -109,6 +110,13 @@ function machineBadge(t, machine, id) {
     .child(svg("mods/workspace-chrome/server.svg").size(10).flex_none().text_color(c))
     .child(div().text_size(10).text_color(c).child(machine));
 }
+
+// Machines hidden from this list (the header's machines menu; shared "agents.hiddenMachines").
+// Only the list: the machine stays connected, its sessions run, `hc` reaches them.
+const HIDDEN_KEY = "agents.hiddenMachines";
+const hiddenMachines = () => new Set(shared(HIDDEN_KEY) ?? []);
+const machineOfAddr = (addr) => (addr?.includes("/") ? addr.split("/")[0] : null);
+const remoteMachines = () => machines().filter((m) => m.name);
 
 const fmtMb = (mb) => (mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${Math.round(mb)} MB`);
 
@@ -142,7 +150,7 @@ export default class Agents extends View {
   init(_props, cx) {
     // The list keeps its scroll position in this handle, not in per-frame element state.
     this.scroll = ScrollHandle.new();
-    if (props()?.sortMenu) return;
+    if (props()?.sortMenu || props()?.machinesMenu) return;
     this.view = localStorage.getItem("view") === "grid" ? "grid" : "list";
     this.folded = new Set();
     // Each agent's last state and when it changed (ms), kept across restarts.
@@ -405,6 +413,33 @@ export default class Agents extends View {
         .when(s.id === on, (el) => el.child(svg("mods/workspace-chrome/check.svg").size(14).flex_none().text_color(t.foreground)))));
   }
 
+  // Which other machines the list shows; a click on one hides it or brings it back.
+  machinesMenu(t) {
+    const hidden = hiddenMachines();
+    const row = (id, action) => h_flex().id(id).h(31).px(8).gap(9).rounded(7).items_center().flex_none()
+      .text_color(t.foreground).hover((el) => el.bg(t.hover)).on_click(action);
+    const toggle = (name) => {
+      const next = hiddenMachines();
+      next.has(name) ? next.delete(name) : next.add(name);
+      setShared(HIDDEN_KEY, [...next].sort());
+    };
+    return v_flex().w_full().h(machinesMenuHeight()).p(5).bg(t.popover).text_size(12.8)
+      .child(div().px(8).pt(4).pb(6).text_size(11).text_color(t.dim).child("Показывать сессии с машин"))
+      .children(remoteMachines().map((m) => row(`mach-show-${m.name}`, (_e, cx) => { toggle(m.name); cx.notify(); })
+        .tooltip(hidden.has(m.name) ? "Скрыта из списка, но подключена. Нажмите, чтобы показать" : "Нажмите, чтобы скрыть из списка. Машина останется подключена")
+        .child(svg("mods/workspace-chrome/server.svg").size(14).flex_none().text_color(hidden.has(m.name) ? t.dim : remoteColor(t)))
+        .child(div().flex_1().min_w(0).truncate().text_color(hidden.has(m.name) ? t.dim : t.foreground).child(m.name))
+        .when(m.layout === "unavailable", (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child("не на связи")))
+        .when(!hidden.has(m.name), (el) => el.child(svg("mods/workspace-chrome/check.svg").size(14).flex_none().text_color(t.foreground)))))
+      .child(div().mx(7).my(4).h(1).flex_none().bg(t.border))
+      .child(row("mach-add", () => { closeOverlay(props().overlay); run("mod.open", { name: "machine-add" }); })
+        .child(svg("mods/workspace-chrome/plus.svg").size(14).flex_none().text_color(t.muted))
+        .child(div().flex_1().child("Добавить машину…")))
+      .child(row("mach-settings", () => { closeOverlay(props().overlay); run("app.settings", { section: "machines" }); })
+        .child(svg("mods/workspace-chrome/settings.svg").size(14).flex_none().text_color(t.muted))
+        .child(div().flex_1().child("Настройки машин…")));
+  }
+
   peek(addr) {
     run("terminal.peek", { terminal: addr });
   }
@@ -617,7 +652,9 @@ export default class Agents extends View {
     const sleepTerms = new Set(sleepers.map((z) => z.r.terminal));
     const all = panes();
     const out = [];
+    const hidden = hiddenMachines();
     for (const sp of spaces()) for (const tab of sp.tabs) {
+      if (hidden.has(sp.machine)) continue;
       if (agentTabs.has(tab.id)) continue;
       const inTab = all.filter((p) => p.tab === tab.id && p.terminal);
       if (!inTab.length || inTab.some((p) => sleepTerms.has(p.terminal))) continue;
@@ -681,7 +718,7 @@ export default class Agents extends View {
   // the new tab, so the tab it left, and a pane there, are shown again. Taken once, under 10 s old.
   moveSession(cx) {
     const req = shared("agents-pr.move");
-    if (!req || props()?.sortMenu || this.moving === req.at) return;
+    if (!req || props()?.sortMenu || props()?.machinesMenu || this.moving === req.at) return;
     this.moving = req.at;
     cx.spawn(async (cx) => {
       await cx.sleep(0);
@@ -731,6 +768,7 @@ export default class Agents extends View {
   render(cx) {
     const t = theme();
     if (props()?.sortMenu) return this.sortMenu(t);
+    if (props()?.machinesMenu) return this.machinesMenu(t);
     this.moveSession(cx);
     const collapsed = narrow();
     const sort = sortOf();
@@ -745,6 +783,10 @@ export default class Agents extends View {
       cx.timer.after(60, (cx) => { this.flash?.set(a.address, false); cx.notify(); });
       cx.timer.after(1700, (cx) => { this.flash?.delete(a.address); cx.notify(); });
     }
+    // Hidden machines' chats leave the list here (after `listed`, so a remote sub-agent of a
+    // chat on this computer still shows its state under its parent).
+    const hidden = hiddenMachines();
+    list = list.filter((a) => !hidden.has(machineOfAddr(a.address)));
     const all = terminals();
     this.migratePins(all);
     const shown = focused()?.agent;
@@ -1001,7 +1043,7 @@ export default class Agents extends View {
     if (!collapsed && !byPriority) {
       const shown = new Set(groups.map(remoteOf).filter(Boolean));
       for (const m of machines()) {
-        if (!m.name) continue;
+        if (!m.name || hidden.has(m.name)) continue;
         if (m.layout === "unavailable") offline.add(m.name);
         if (shown.has(m.name)) continue;
         // After the spaces with live chats, before those whose chats all sleep.
@@ -1155,6 +1197,16 @@ export default class Agents extends View {
             .justify_between()
             .child(div().flex_1().text_size(11.5).font_medium().text_color(t.dim).child("Agents"))
             .when(Boolean(memBadge), (el) => el.child(memBadge))
+            .child(
+              div()
+                .id("ag-machines")
+                .mr(10)
+                .text_color(t.dim)
+                .hover((s) => s.text_color(t.foreground))
+                .on_click(() => openOverlay({ mod: "agents-pr", kind: "popup", width: 230, height: machinesMenuHeight(), props: { machinesMenu: true } }))
+                .tooltip(hidden.size ? `Машины. Скрыты: ${[...hidden].join(", ")}` : "Машины: какие показывать в списке")
+                .child(svg("mods/workspace-chrome/server.svg").size(14)),
+            )
             .child(
               div()
                 .id("ag-view")
