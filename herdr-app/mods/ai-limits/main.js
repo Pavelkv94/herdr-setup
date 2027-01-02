@@ -1,6 +1,5 @@
 // AI limits: a bottom strip with 5-hour / weekly / monthly usage of
-// Claude, two Codex accounts and ElevenLabs. (Antigravity was removed from
-// PROVIDERS on 2026-12-14; its loader stays below, unused, to bring it back.)
+// Claude, two Codex accounts, Antigravity and ElevenLabs, plus RunPod's balance.
 //
 // Data sources (tokens are read on every refresh, kept only in memory and sent
 // only to their own provider):
@@ -77,6 +76,7 @@ const PROVIDERS = [
   { id: "claude-personal", label: "Claude", icon: "icons/claude.svg", kind: "claude", keychain: "Claude Code-credentials", expect: "@gmail.com" },
   { id: "codex", label: "Codex CT (work, ~/.codex)", tag: "CT", icon: "icons/codex.svg", kind: "codex", home: ".codex" },
   { id: "codex-2", label: "Codex My (Gmail, ~/.codex-2)", tag: "My", icon: "icons/codex.svg", kind: "codex", home: ".codex-2" },
+  { id: "antigravity", label: "Antigravity", icon: "icons/antigravity.svg", kind: "antigravity" },
   { id: "elevenlabs", label: "ElevenLabs", icon: "mods/ai-limits/elevenlabs.svg", tint: true, kind: "elevenlabs" },
   { id: "runpod", label: "RunPod", icon: "mods/ai-limits/gpu.svg", tint: true, kind: "runpod" },
 ];
